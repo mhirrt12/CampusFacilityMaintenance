@@ -7,6 +7,7 @@ import com.dbu.campusmaintenance.domain.model.RequestCategory
 import com.dbu.campusmaintenance.domain.model.RequestPriority
 import com.dbu.campusmaintenance.domain.model.RequestStatus
 import com.dbu.campusmaintenance.domain.repository.MaintenanceRequestRepository
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 
@@ -95,6 +96,56 @@ class FirebaseMaintenanceRequestRepository(
             .await()
     }
 
+    override suspend fun getStudentRequestsPage(
+        studentUid: String,
+        pageSize: Int,
+        lastRequestId: String?
+    ): List<MaintenanceRequest> {
+        var query = requestsCollection
+            .whereEqualTo("submittedByUid", studentUid)
+            .orderBy("createdAt")
+            .limit(pageSize.toLong())
+
+        if (lastRequestId != null) {
+            val lastDocument = requestsCollection
+                .document(lastRequestId)
+                .get()
+                .await()
+
+            if (lastDocument.exists()) {
+                query = query.startAfter(lastDocument)
+            }
+        }
+
+        return query.get().await().documents.mapNotNull {
+            it.toMaintenanceRequest()
+        }
+    }
+
+    override suspend fun getRequestsPage(
+        pageSize: Int,
+        lastRequestId: String?
+    ): List<MaintenanceRequest> {
+        var query = requestsCollection
+            .orderBy("createdAt")
+            .limit(pageSize.toLong())
+
+        if (lastRequestId != null) {
+            val lastDocument = requestsCollection
+                .document(lastRequestId)
+                .get()
+                .await()
+
+            if (lastDocument.exists()) {
+                query = query.startAfter(lastDocument)
+            }
+        }
+
+        return query.get().await().documents.mapNotNull {
+            it.toMaintenanceRequest()
+        }
+    }
+
     override suspend fun updateRequestStatus(
         requestId: String,
         status: RequestStatus
@@ -126,35 +177,37 @@ class FirebaseMaintenanceRequestRepository(
         )
     }
 
-    private fun com.google.firebase.firestore.DocumentSnapshot
-            .toMaintenanceRequest(): MaintenanceRequest? {
-
+    private fun DocumentSnapshot.toMaintenanceRequest(): MaintenanceRequest? {
         if (!exists()) return null
 
-        return try {
-            MaintenanceRequest(
-                id = getString("id") ?: id,
-                submittedByUid = getString("submittedByUid") ?: "",
-                title = getString("title") ?: "",
-                description = getString("description") ?: "",
-                category = RequestCategory.valueOf(
-                    getString("category") ?: RequestCategory.OTHER.name
-                ),
-                location = getString("location") ?: "",
-                status = RequestStatus.valueOf(
-                    getString("status") ?: RequestStatus.SUBMITTED.name
-                ),
-                priority = RequestPriority.valueOf(
-                    getString("priority") ?: RequestPriority.MEDIUM.name
-                ),
-                assignedStaffUid = getString("assignedStaffUid"),
-                imageUrls = (get("imageUrls") as? List<*>)?.filterIsInstance<String>()
-                    ?: emptyList(),
-                createdAt = getLong("createdAt") ?: 0L,
-                updatedAt = getLong("updatedAt") ?: 0L
-            )
-        } catch (exception: IllegalArgumentException) {
-            null
-        }
+        return MaintenanceRequest(
+            id = getString("id") ?: id,
+            submittedByUid = getString("submittedByUid") ?: "",
+            title = getString("title") ?: "",
+            description = getString("description") ?: "",
+
+            category = getString("category")?.let { value ->
+                RequestCategory.values().firstOrNull { it.name == value }
+            } ?: RequestCategory.OTHER,
+
+            location = getString("location") ?: "",
+
+            status = getString("status")?.let { value ->
+                RequestStatus.values().firstOrNull { it.name == value }
+            } ?: RequestStatus.SUBMITTED,
+
+            priority = getString("priority")?.let { value ->
+                RequestPriority.values().firstOrNull { it.name == value }
+            } ?: RequestPriority.MEDIUM,
+
+            assignedStaffUid = getString("assignedStaffUid"),
+
+            imageUrls = (get("imageUrls") as? List<*>)
+                ?.filterIsInstance<String>()
+                ?: emptyList(),
+
+            createdAt = getLong("createdAt") ?: 0L,
+            updatedAt = getLong("updatedAt") ?: 0L
+        )
     }
 }
