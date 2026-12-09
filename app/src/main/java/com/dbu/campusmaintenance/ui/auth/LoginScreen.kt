@@ -9,6 +9,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dbu.campusmaintenance.viewmodel.AuthViewModel
 
+
 @Composable
 fun LoginScreen(
     authViewModel: AuthViewModel,
@@ -20,7 +21,9 @@ fun LoginScreen(
     var password by remember { mutableStateOf("") }
 
     LaunchedEffect(state.userProfile) {
-        state.userProfile?.let { onLoginSuccess(it) }
+        state.userProfile?.let {
+            onLoginSuccess(it)
+        }
     }
 
     Column(

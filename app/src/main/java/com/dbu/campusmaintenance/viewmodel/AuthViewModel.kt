@@ -3,14 +3,15 @@ package com.dbu.campusmaintenance.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dbu.campusmaintenance.data.model.AccountStatus
 import com.dbu.campusmaintenance.data.model.UserProfile
+import com.dbu.campusmaintenance.data.remote.BackendAuthService
 import com.dbu.campusmaintenance.data.repository.FirebaseAuthRepository
 import com.dbu.campusmaintenance.data.repository.FirebaseUserRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-
 
 data class AuthUiState(
     val isLoading: Boolean = false,
@@ -22,7 +23,9 @@ class AuthViewModel(
     private val authRepository: FirebaseAuthRepository =
         FirebaseAuthRepository(),
     private val userRepository: FirebaseUserRepository =
-        FirebaseUserRepository()
+        FirebaseUserRepository(),
+    private val backendAuthService: BackendAuthService =
+        BackendAuthService()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AuthUiState())
@@ -34,23 +37,41 @@ class AuthViewModel(
 
             try {
                 val uid = authRepository.login(username, password)
+
                 val profile = userRepository.getUserProfile(uid)
+                    ?: throw Exception("User profile not found.")
 
-                if (profile == null) {
-                    authRepository.logout()
-                    throw Exception("User profile not found")
+                when (profile.accountStatus) {
+                    AccountStatus.DISABLED -> {
+                        throw Exception("Your account is disabled.")
+                    }
+
+                    AccountStatus.ACTIVE -> {
+                        if (profile.mustChangePassword) {
+                            throw Exception(
+                                "Account status is inconsistent. Contact an administrator."
+                            )
+                        }
+                    }
+
+                    AccountStatus.PENDING_ACTIVATION -> {
+                        if (!profile.mustChangePassword) {
+                            throw Exception(
+                                "Account activation is incomplete. Contact an administrator."
+                            )
+                        }
+                    }
                 }
 
-                if (profile.accountStatus.name == "DISABLED") {
-                    authRepository.logout()
-                    throw Exception("Your account is disabled")
-                }
-
-                _uiState.value = AuthUiState(userProfile = profile)
+                _uiState.value = AuthUiState(
+                    userProfile = profile
+                )
 
             } catch (e: Exception) {
+                authRepository.logout()
+
                 _uiState.value = AuthUiState(
-                    error = e.message ?: "Login failed"
+                    error = e.message ?: "Login failed."
                 )
             }
         }
@@ -58,23 +79,48 @@ class AuthViewModel(
 
     fun changeFirstPassword(newPassword: String) {
         viewModelScope.launch {
-            _uiState.value = AuthUiState(isLoading = true)
+            _uiState.value = _uiState.value.copy(
+                isLoading = true,
+                error = null
+            )
 
             try {
+                val profile = _uiState.value.userProfile
+                    ?: throw Exception("User profile not found.")
+
+                if (
+                    profile.accountStatus != AccountStatus.PENDING_ACTIVATION ||
+                    !profile.mustChangePassword
+                ) {
+                    throw Exception(
+                        "This account does not require first-time activation."
+                    )
+                }
+
                 val uid = authRepository.getCurrentUserId()
-                    ?: throw Exception("User is not logged in")
+                    ?: throw Exception("User is not logged in.")
 
-                authRepository.changePassword(newPassword)
-                userRepository.completeFirstLogin(uid)
+                backendAuthService.completeFirstLogin(newPassword)
 
-                val profile = userRepository.getUserProfile(uid)
-                    ?: throw Exception("User profile not found")
+                val updatedProfile =
+                    userRepository.getUserProfile(uid)
+                        ?: throw Exception("User profile not found.")
 
-                _uiState.value = AuthUiState(userProfile = profile)
+                if (
+                    updatedProfile.accountStatus != AccountStatus.ACTIVE ||
+                    updatedProfile.mustChangePassword
+                ) {
+                    throw Exception("Account activation could not be verified.")
+                }
+
+                _uiState.value = AuthUiState(
+                    userProfile = updatedProfile
+                )
 
             } catch (e: Exception) {
-                _uiState.value = AuthUiState(
-                    error = e.message ?: "Password change failed"
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = e.message ?: "Password change failed."
                 )
             }
         }

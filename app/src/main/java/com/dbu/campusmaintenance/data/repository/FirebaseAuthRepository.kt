@@ -13,7 +13,9 @@ class FirebaseAuthRepository(
         username: String,
         password: String
     ): String {
-        require(username.matches(Regex("^DBU\\d{8}$"))) {
+        val normalizedUsername = username.trim().uppercase()
+
+        require(normalizedUsername.matches(Regex("^DBU[0-9]{8}$"))) {
             "Invalid username format"
         }
 
@@ -21,7 +23,7 @@ class FirebaseAuthRepository(
             "Password cannot be empty"
         }
 
-        val email = "${username.lowercase()}@campusmaintenance.local"
+        val email = "${normalizedUsername.lowercase()}@campusmaintenance.local"
 
         val result = firebaseAuth
             .signInWithEmailAndPassword(email, password)
