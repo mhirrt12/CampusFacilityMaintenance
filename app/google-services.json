@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "223170106576",
+    "project_id": "campus-facility-maintena-d9864",
+    "storage_bucket": "campus-facility-maintena-d9864.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:223170106576:android:9ded7ada203c33df49bad5",
+        "android_client_info": {
+          "package_name": "com.dbu.campusmaintenance"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBChtLrsn-mQjefQBzMSZ7TCh3ZhOoZoUw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
