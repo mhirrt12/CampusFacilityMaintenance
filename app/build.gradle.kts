@@ -57,6 +57,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     // Navigation
     implementation(libs.androidx.navigation.compose)
+    // Networking
+    implementation(libs.squareup.okhttp)
 
     // Android and Compose
     implementation(libs.androidx.core.ktx)

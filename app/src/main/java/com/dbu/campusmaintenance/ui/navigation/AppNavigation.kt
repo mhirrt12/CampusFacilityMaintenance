@@ -22,6 +22,9 @@ import com.dbu.campusmaintenance.ui.admin.UserManagementScreen
 import com.dbu.campusmaintenance.ui.student.StudentDashboardScreen
 import com.dbu.campusmaintenance.viewmodel.AuthViewModel
 import com.dbu.campusmaintenance.viewmodel.StudentDashboardViewModel
+import com.dbu.campusmaintenance.ui.student.requests.create.CreateRequestScreen
+import com.dbu.campusmaintenance.viewmodel.CreateRequestViewModel
+import com.dbu.campusmaintenance.data.repository.ImageUploadRepositoryImpl
 
 private fun isAuthorized(
     profile: UserProfile?,
@@ -213,11 +216,7 @@ fun AppNavigation() {
                     error = studentState.error,
 
                     onSubmitRequest = {
-                        Toast.makeText(
-                            context,
-                            "Request submission screen is coming next.",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        navController.navigate("student/create-request")
                     },
 
                     onViewRequests = {
@@ -257,7 +256,52 @@ fun AppNavigation() {
                 }
             }
         }
+// STUDENT CREATE REQUEST
+        composable("student/create-request") {
+            if (isAuthorized(profile, UserRole.STUDENT)) {
 
+                val imageUploadRepository = ImageUploadRepositoryImpl(
+                    context.applicationContext
+                )
+
+                val createRequestViewModel: CreateRequestViewModel = viewModel(
+                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+                        override fun <T : androidx.lifecycle.ViewModel> create(
+                            modelClass: Class<T>
+                        ): T {
+                            if (modelClass.isAssignableFrom(CreateRequestViewModel::class.java)) {
+                                @Suppress("UNCHECKED_CAST")
+                                return CreateRequestViewModel(
+                                    imageUploadRepository = imageUploadRepository
+                                ) as T
+                            }
+                            throw IllegalArgumentException("Unknown ViewModel class")
+                        }
+                    }
+                )
+
+                CreateRequestScreen(
+                    studentUid = profile!!.uid,
+                    viewModel = createRequestViewModel,
+                    onBack = {
+                        navController.popBackStack()
+                    },
+                    onRequestSubmitted = {
+                        navController.popBackStack()
+                    }
+                )
+
+            } else {
+                LaunchedEffect(Unit) {
+                    authViewModel.logout()
+                    navController.navigate("login") {
+                        popUpTo("student/create-request") {
+                            inclusive = true
+                        }
+                    }
+                }
+            }
+        }
         // MAINTENANCE STAFF DASHBOARD
         composable("staff") {
             if (isAuthorized(profile, UserRole.MAINTENANCE_STAFF)) {
