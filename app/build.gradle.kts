@@ -54,7 +54,7 @@ dependencies {
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-messaging")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
-
+    implementation("androidx.compose.material:material-icons-extended")
     // Navigation
     implementation(libs.androidx.navigation.compose)
 

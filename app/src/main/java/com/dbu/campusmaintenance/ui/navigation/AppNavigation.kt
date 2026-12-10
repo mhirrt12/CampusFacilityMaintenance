@@ -1,11 +1,13 @@
 
 package com.dbu.campusmaintenance.ui.navigation
 
+import android.widget.Toast
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -17,7 +19,9 @@ import com.dbu.campusmaintenance.ui.auth.LoginScreen
 import com.dbu.campusmaintenance.ui.auth.ChangePasswordScreen
 import com.dbu.campusmaintenance.ui.admin.AdminDashboardScreen
 import com.dbu.campusmaintenance.ui.admin.UserManagementScreen
+import com.dbu.campusmaintenance.ui.student.StudentDashboardScreen
 import com.dbu.campusmaintenance.viewmodel.AuthViewModel
+import com.dbu.campusmaintenance.viewmodel.StudentDashboardViewModel
 
 private fun isAuthorized(
     profile: UserProfile?,
@@ -52,8 +56,8 @@ fun AppNavigation() {
     val navController = rememberNavController()
     val authViewModel: AuthViewModel = viewModel()
     val authState by authViewModel.uiState.collectAsState()
-
     val profile = authState.userProfile
+    val context = LocalContext.current
 
     NavHost(
         navController = navController,
@@ -188,7 +192,60 @@ fun AppNavigation() {
         // STUDENT DASHBOARD
         composable("student") {
             if (isAuthorized(profile, UserRole.STUDENT)) {
-                Text("Student Dashboard")
+
+                val studentViewModel: StudentDashboardViewModel = viewModel()
+                val studentState by
+                studentViewModel.uiState.collectAsState()
+
+                LaunchedEffect(profile!!.uid) {
+                    studentViewModel.loadStudentRequests(profile.uid)
+                }
+
+                StudentDashboardScreen(
+                    studentName = profile.fullName,
+                    studentId = profile.studentId ?: "Not assigned",
+                    department = profile.department,
+                    year = profile.year,
+                    totalRequests = studentState.totalRequests,
+                    pendingRequests = studentState.pendingRequests,
+                    resolvedRequests = studentState.resolvedRequests,
+                    isLoading = studentState.isLoading,
+                    error = studentState.error,
+
+                    onSubmitRequest = {
+                        Toast.makeText(
+                            context,
+                            "Request submission screen is coming next.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+
+                    onViewRequests = {
+                        Toast.makeText(
+                            context,
+                            "Request tracking screen is coming next.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+
+                    onProfileClick = {
+                        Toast.makeText(
+                            context,
+                            "Student profile screen is coming next.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+
+                    onLogout = {
+                        authViewModel.logout()
+                        navController.navigate("login") {
+                            popUpTo("student") {
+                                inclusive = true
+                            }
+                            launchSingleTop = true
+                        }
+                    }
+                )
             } else {
                 LaunchedEffect(Unit) {
                     authViewModel.logout()
