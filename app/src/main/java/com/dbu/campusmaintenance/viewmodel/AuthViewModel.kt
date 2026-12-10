@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import android.util.Log
+import com.google.firebase.auth.FirebaseAuth
 
 data class AuthUiState(
     val isLoading: Boolean = false,
@@ -37,6 +39,13 @@ class AuthViewModel(
 
             try {
                 val uid = authRepository.login(username, password)
+                FirebaseAuth.getInstance().currentUser?.getIdToken(true)
+                    ?.addOnSuccessListener { result ->
+                        Log.d("FIREBASE_TOKEN", result.token ?: "Token is null")
+                    }
+                    ?.addOnFailureListener { error ->
+                        Log.e("FIREBASE_TOKEN", "Token error", error)
+                    }
 
                 val profile = userRepository.getUserProfile(uid)
                     ?: throw Exception("User profile not found.")

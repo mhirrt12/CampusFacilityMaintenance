@@ -5,12 +5,14 @@ const authRoutes = require("./routes/authRoutes");
 const express = require("express");
 const cors = require("cors");
 const userRoutes = require("./routes/userRoutes");
+const imageRoutes = require("./routes/imageRoutes");
 
 const app = express();
 
 
 app.use(cors());
 app.use(express.json());
+
 
 app.get("/", (req, res) => {
     res.json({
@@ -20,6 +22,7 @@ app.get("/", (req, res) => {
 
 app.use("/api/users", userRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/images", imageRoutes);
 
 const PORT = process.env.PORT || 3000;
 
