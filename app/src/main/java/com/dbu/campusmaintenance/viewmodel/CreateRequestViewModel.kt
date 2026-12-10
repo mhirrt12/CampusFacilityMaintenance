@@ -1,321 +1,121 @@
 
-package com.dbu.campusmaintenance.ui.navigation
+package com.dbu.campusmaintenance.viewmodel
 
-import android.widget.Toast
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
-import com.dbu.campusmaintenance.data.model.AccountStatus
-import com.dbu.campusmaintenance.data.model.UserProfile
-import com.dbu.campusmaintenance.data.model.UserRole
-import com.dbu.campusmaintenance.ui.auth.LoginScreen
-import com.dbu.campusmaintenance.ui.auth.ChangePasswordScreen
-import com.dbu.campusmaintenance.ui.admin.AdminDashboardScreen
-import com.dbu.campusmaintenance.ui.admin.UserManagementScreen
-import com.dbu.campusmaintenance.ui.student.StudentDashboardScreen
-import com.dbu.campusmaintenance.viewmodel.AuthViewModel
-import com.dbu.campusmaintenance.viewmodel.StudentDashboardViewModel
-import com.dbu.campusmaintenance.ui.student.requests.create.CreateRequestScreen
-import com.dbu.campusmaintenance.viewmodel.CreateRequestViewModel
-import com.dbu.campusmaintenance.data.repository.ImageUploadRepositoryImpl
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.dbu.campusmaintenance.data.repository.FirebaseMaintenanceRequestRepository
+import com.dbu.campusmaintenance.domain.model.MaintenanceRequest
+import com.dbu.campusmaintenance.domain.model.RequestCategory
+import com.dbu.campusmaintenance.domain.repository.MaintenanceRequestRepository
+import com.dbu.campusmaintenance.domain.repository.ImageUploadRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
-private fun isAuthorized(
-    profile: UserProfile?,
-    requiredRole: UserRole
-): Boolean {
-    return profile != null &&
-            profile.role == requiredRole &&
-            profile.accountStatus == AccountStatus.ACTIVE &&
-            !profile.mustChangePassword
-}
+data class CreateRequestUiState(
+    val title: String = "",
+    val description: String = "",
+    val category: RequestCategory = RequestCategory.OTHER,
+    val building: String = "",
+    val room: String = "",
+    val selectedImages: List<Uri> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val success: Boolean = false
+)
 
-private fun getDashboardDestination(
-    profile: UserProfile?
-): String? {
-    if (
-        profile == null ||
-        profile.accountStatus != AccountStatus.ACTIVE ||
-        profile.mustChangePassword
-    ) {
-        return null
+class CreateRequestViewModel(
+    private val imageUploadRepository: ImageUploadRepository,
+    private val repository: MaintenanceRequestRepository =
+        FirebaseMaintenanceRequestRepository()
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(CreateRequestUiState())
+    val uiState: StateFlow<CreateRequestUiState> = _uiState.asStateFlow()
+
+    fun updateTitle(value: String) {
+        _uiState.value = _uiState.value.copy(title = value, error = null)
     }
 
-    return when (profile.role) {
-        UserRole.ADMIN -> "admin"
-        UserRole.STUDENT -> "student"
-        UserRole.MAINTENANCE_STAFF -> "staff"
+    fun updateDescription(value: String) {
+        _uiState.value = _uiState.value.copy(description = value, error = null)
     }
-}
 
-@Composable
-fun AppNavigation() {
-    val navController = rememberNavController()
-    val authViewModel: AuthViewModel = viewModel()
-    val authState by authViewModel.uiState.collectAsState()
-    val profile = authState.userProfile
-    val context = LocalContext.current
+    fun updateCategory(value: RequestCategory) {
+        _uiState.value = _uiState.value.copy(category = value, error = null)
+    }
 
-    NavHost(
-        navController = navController,
-        startDestination = "login"
-    ) {
+    fun updateBuilding(value: String) {
+        _uiState.value = _uiState.value.copy(building = value, error = null)
+    }
 
-        // LOGIN
-        composable("login") {
-            LoginScreen(
-                authViewModel = authViewModel,
-                onLoginSuccess = { loggedInProfile ->
+    fun updateRoom(value: String) {
+        _uiState.value = _uiState.value.copy(room = value, error = null)
+    }
 
-                    val destination =
-                        if (
-                            loggedInProfile.mustChangePassword ||
-                            loggedInProfile.accountStatus ==
-                            AccountStatus.PENDING_ACTIVATION
-                        ) {
-                            "change-password"
-                        } else {
-                            getDashboardDestination(loggedInProfile)
-                                ?: "login"
-                        }
+    fun updateImages(images: List<Uri>) {
+        _uiState.value = _uiState.value.copy(
+            selectedImages = images.distinct().take(5),
+            error = null
+        )
+    }
 
-                    if (destination == "login") {
-                        authViewModel.logout()
-                    } else {
-                        navController.navigate(destination) {
-                            popUpTo("login") {
-                                inclusive = true
-                            }
-                            launchSingleTop = true
-                        }
-                    }
-                }
+    fun submitRequest(studentUid: String) {
+        val state = _uiState.value
+
+        if (state.isLoading) return
+
+        if (studentUid.isBlank()) {
+            _uiState.value = state.copy(error = "Student account not found.")
+            return
+        }
+
+        if (state.title.isBlank() ||
+            state.description.isBlank() ||
+            state.building.isBlank() ||
+            state.room.isBlank()
+        ) {
+            _uiState.value = state.copy(
+                error = "Please complete all required fields."
             )
+            return
         }
 
-        // FIRST-TIME PASSWORD CHANGE
-        composable("change-password") {
-            if (
-                profile != null &&
-                profile.accountStatus == AccountStatus.PENDING_ACTIVATION &&
-                profile.mustChangePassword
-            ) {
-                ChangePasswordScreen(
-                    authViewModel = authViewModel,
-                    onPasswordChanged = {
-                        val destination =
-                            getDashboardDestination(
-                                authViewModel.uiState.value.userProfile
-                            )
+        viewModelScope.launch {
+            _uiState.value = state.copy(isLoading = true, error = null)
 
-                        if (destination != null) {
-                            navController.navigate(destination) {
-                                popUpTo("change-password") {
-                                    inclusive = true
-                                }
-                                launchSingleTop = true
-                            }
-                        } else {
-                            authViewModel.logout()
-                            navController.navigate("login") {
-                                popUpTo("change-password") {
-                                    inclusive = true
-                                }
-                            }
-                        }
-                    }
+            try {
+                // Upload selected images to Cloudinary.
+                val imageUrls = imageUploadRepository.uploadImages(
+                    state.selectedImages
                 )
-            } else {
-                LaunchedEffect(Unit) {
-                    authViewModel.logout()
-                    navController.navigate("login") {
-                        popUpTo("change-password") {
-                            inclusive = true
-                        }
-                    }
-                }
+
+                // Save the request and Cloudinary URLs in Firestore.
+                val request = MaintenanceRequest(
+                    submittedByUid = studentUid,
+                    title = state.title.trim(),
+                    description = state.description.trim(),
+                    category = state.category,
+                    location = "${state.building.trim()}, ${state.room.trim()}",
+                    imageUrls = imageUrls
+                )
+
+                repository.createRequest(request)
+
+                _uiState.value = CreateRequestUiState(success = true)
+
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = e.message ?: "Failed to submit request."
+                )
             }
         }
+    }
 
-        // ADMIN DASHBOARD
-        composable("admin") {
-            if (isAuthorized(profile, UserRole.ADMIN)) {
-                AdminDashboardScreen(
-                    adminName = profile!!.fullName,
-                    onLogout = {
-                        authViewModel.logout()
-                        navController.navigate("login") {
-                            popUpTo("login") {
-                                inclusive = true
-                            }
-                        }
-                    },
-                    onUserManagementClick = {
-                        navController.navigate("user-management")
-                    }
-                )
-            } else {
-                LaunchedEffect(Unit) {
-                    authViewModel.logout()
-                    navController.navigate("login") {
-                        popUpTo("admin") {
-                            inclusive = true
-                        }
-                    }
-                }
-            }
-        }
-
-        // ADMIN USER MANAGEMENT
-        composable("user-management") {
-            if (isAuthorized(profile, UserRole.ADMIN)) {
-                UserManagementScreen(
-                    onBack = {
-                        navController.popBackStack()
-                    }
-                )
-            } else {
-                LaunchedEffect(Unit) {
-                    authViewModel.logout()
-                    navController.navigate("login") {
-                        popUpTo("user-management") {
-                            inclusive = true
-                        }
-                    }
-                }
-            }
-        }
-
-        // STUDENT DASHBOARD
-        composable("student") {
-            if (isAuthorized(profile, UserRole.STUDENT)) {
-
-                val studentViewModel: StudentDashboardViewModel = viewModel()
-                val studentState by
-                studentViewModel.uiState.collectAsState()
-
-                LaunchedEffect(profile!!.uid) {
-                    studentViewModel.loadStudentRequests(profile.uid)
-                }
-
-                StudentDashboardScreen(
-                    studentName = profile.fullName,
-                    studentId = profile.studentId ?: "Not assigned",
-                    department = profile.department,
-                    year = profile.year,
-                    totalRequests = studentState.totalRequests,
-                    pendingRequests = studentState.pendingRequests,
-                    resolvedRequests = studentState.resolvedRequests,
-                    isLoading = studentState.isLoading,
-                    error = studentState.error,
-
-                    onSubmitRequest = {
-                        navController.navigate("student/create-request")
-                    },
-
-                    onViewRequests = {
-                        Toast.makeText(
-                            context,
-                            "Request tracking screen is coming next.",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-
-                    onProfileClick = {
-                        Toast.makeText(
-                            context,
-                            "Student profile screen is coming next.",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-
-                    onLogout = {
-                        authViewModel.logout()
-                        navController.navigate("login") {
-                            popUpTo("student") {
-                                inclusive = true
-                            }
-                            launchSingleTop = true
-                        }
-                    }
-                )
-            } else {
-                LaunchedEffect(Unit) {
-                    authViewModel.logout()
-                    navController.navigate("login") {
-                        popUpTo("student") {
-                            inclusive = true
-                        }
-                    }
-                }
-            }
-        }
-// STUDENT CREATE REQUEST
-        composable("student/create-request") {
-            if (isAuthorized(profile, UserRole.STUDENT)) {
-
-                val imageUploadRepository = ImageUploadRepositoryImpl(
-                    context.applicationContext
-                )
-
-                val createRequestViewModel: CreateRequestViewModel = viewModel(
-                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
-                        override fun <T : androidx.lifecycle.ViewModel> create(
-                            modelClass: Class<T>
-                        ): T {
-                            if (modelClass.isAssignableFrom(CreateRequestViewModel::class.java)) {
-                                @Suppress("UNCHECKED_CAST")
-                                return CreateRequestViewModel(
-                                    imageUploadRepository = imageUploadRepository
-                                ) as T
-                            }
-                            throw IllegalArgumentException("Unknown ViewModel class")
-                        }
-                    }
-                )
-
-                CreateRequestScreen(
-                    studentUid = profile!!.uid,
-                    viewModel = createRequestViewModel,
-                    onBack = {
-                        navController.popBackStack()
-                    },
-                    onRequestSubmitted = {
-                        navController.popBackStack()
-                    }
-                )
-
-            } else {
-                LaunchedEffect(Unit) {
-                    authViewModel.logout()
-                    navController.navigate("login") {
-                        popUpTo("student/create-request") {
-                            inclusive = true
-                        }
-                    }
-                }
-            }
-        }
-        // MAINTENANCE STAFF DASHBOARD
-        composable("staff") {
-            if (isAuthorized(profile, UserRole.MAINTENANCE_STAFF)) {
-                Text("Maintenance Staff Dashboard")
-            } else {
-                LaunchedEffect(Unit) {
-                    authViewModel.logout()
-                    navController.navigate("login") {
-                        popUpTo("staff") {
-                            inclusive = true
-                        }
-                    }
-                }
-            }
-        }
+    fun clearSuccess() {
+        _uiState.value = CreateRequestUiState()
     }
 }
