@@ -6,9 +6,15 @@ import com.dbu.campusmaintenance.domain.model.MaintenanceRequest
 import com.dbu.campusmaintenance.domain.model.RequestCategory
 import com.dbu.campusmaintenance.domain.model.RequestPriority
 import com.dbu.campusmaintenance.domain.model.RequestStatus
+import com.dbu.campusmaintenance.domain.model.RequestStatusHistory
 import com.dbu.campusmaintenance.domain.repository.MaintenanceRequestRepository
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 class FirebaseMaintenanceRequestRepository(
@@ -18,6 +24,7 @@ class FirebaseMaintenanceRequestRepository(
     private val requestsCollection =
         firestore.collection(FirestoreCollections.MAINTENANCE_REQUESTS)
 
+    // CREATE REQUEST
     override suspend fun createRequest(request: MaintenanceRequest): String {
         val document = requestsCollection.document()
         val currentTime = System.currentTimeMillis()
@@ -27,20 +34,69 @@ class FirebaseMaintenanceRequestRepository(
             status = RequestStatus.SUBMITTED,
             assignedStaffUid = null,
             createdAt = currentTime,
-            updatedAt = currentTime
+            updatedAt = currentTime,
+            statusHistory = listOf(
+                RequestStatusHistory(
+                    status = RequestStatus.SUBMITTED,
+                    changedAt = currentTime,
+                    changedByUid =
+                        FirebaseAuth.getInstance().currentUser?.uid ?: "",
+                    note = "Request submitted"
+                )
+            )
         )
 
         document.set(newRequest.toMap()).await()
+
         return document.id
     }
 
+    // REAL-TIME STUDENT REQUEST TRACKING
+    override fun observeStudentRequests(
+        studentUid: String
+    ): Flow<List<MaintenanceRequest>> = callbackFlow {
+
+        if (studentUid.isBlank()) {
+            close(IllegalArgumentException("Student UID cannot be empty."))
+            return@callbackFlow
+        }
+
+        val registration = requestsCollection
+            .whereEqualTo("submittedByUid", studentUid)
+            .addSnapshotListener { snapshot, error ->
+
+                if (error != null) {
+                    close(error)
+                    return@addSnapshotListener
+                }
+
+                if (snapshot != null) {
+                    val requests = snapshot.documents.mapNotNull {
+                        it.toMaintenanceRequest()
+                    }
+
+                    trySend(requests)
+                }
+            }
+
+        awaitClose {
+            registration.remove()
+        }
+    }
+
+    // GET REQUEST BY ID
     override suspend fun getRequestById(
         requestId: String
     ): MaintenanceRequest? {
-        val snapshot = requestsCollection.document(requestId).get().await()
+        val snapshot = requestsCollection
+            .document(requestId)
+            .get()
+            .await()
+
         return snapshot.toMaintenanceRequest()
     }
 
+    // GET STUDENT REQUESTS
     override suspend fun getRequestsByStudent(
         studentUid: String
     ): List<MaintenanceRequest> {
@@ -54,6 +110,7 @@ class FirebaseMaintenanceRequestRepository(
         }
     }
 
+    // GET ALL REQUESTS
     override suspend fun getAllRequests(): List<MaintenanceRequest> {
         val snapshot = requestsCollection.get().await()
 
@@ -62,6 +119,7 @@ class FirebaseMaintenanceRequestRepository(
         }
     }
 
+    // UPDATE REQUEST DETAILS
     override suspend fun updateRequest(request: MaintenanceRequest) {
         require(request.id.isNotBlank()) {
             "Request ID cannot be empty."
@@ -81,21 +139,34 @@ class FirebaseMaintenanceRequestRepository(
             .await()
     }
 
+    // ASSIGN REQUEST TO MAINTENANCE STAFF
     override suspend fun assignRequest(
         requestId: String,
         staffUid: String
     ) {
+        val currentTime = System.currentTimeMillis()
+
         requestsCollection.document(requestId)
             .update(
                 mapOf(
                     "assignedStaffUid" to staffUid,
                     "status" to RequestStatus.ASSIGNED.name,
-                    "updatedAt" to System.currentTimeMillis()
+                    "updatedAt" to currentTime,
+                    "statusHistory" to FieldValue.arrayUnion(
+                        mapOf(
+                            "status" to RequestStatus.ASSIGNED.name,
+                            "changedAt" to currentTime,
+                            "changedByUid" to
+                                    (FirebaseAuth.getInstance().currentUser?.uid ?: ""),
+                            "note" to "Request assigned to maintenance staff"
+                        )
+                    )
                 )
             )
             .await()
     }
 
+    // GET STUDENT REQUESTS PAGE
     override suspend fun getStudentRequestsPage(
         studentUid: String,
         pageSize: Int,
@@ -122,6 +193,7 @@ class FirebaseMaintenanceRequestRepository(
         }
     }
 
+    // GET ALL REQUESTS PAGE
     override suspend fun getRequestsPage(
         pageSize: Int,
         lastRequestId: String?
@@ -146,20 +218,33 @@ class FirebaseMaintenanceRequestRepository(
         }
     }
 
+    // UPDATE REQUEST STATUS AND RECORD HISTORY
     override suspend fun updateRequestStatus(
         requestId: String,
         status: RequestStatus
     ) {
+        val currentTime = System.currentTimeMillis()
+
         requestsCollection.document(requestId)
             .update(
                 mapOf(
                     "status" to status.name,
-                    "updatedAt" to System.currentTimeMillis()
+                    "updatedAt" to currentTime,
+                    "statusHistory" to FieldValue.arrayUnion(
+                        mapOf(
+                            "status" to status.name,
+                            "changedAt" to currentTime,
+                            "changedByUid" to
+                                    (FirebaseAuth.getInstance().currentUser?.uid ?: ""),
+                            "note" to "Status updated to ${status.name}"
+                        )
+                    )
                 )
             )
             .await()
     }
 
+    // CONVERT REQUEST TO FIRESTORE MAP
     private fun MaintenanceRequest.toMap(): Map<String, Any?> {
         return mapOf(
             "id" to id,
@@ -173,10 +258,23 @@ class FirebaseMaintenanceRequestRepository(
             "assignedStaffUid" to assignedStaffUid,
             "imageUrls" to imageUrls,
             "createdAt" to createdAt,
-            "updatedAt" to updatedAt
+            "updatedAt" to updatedAt,
+
+            "statusHistory" to statusHistory.map {
+                mapOf(
+                    "status" to it.status.name,
+                    "changedAt" to it.changedAt,
+                    "changedByUid" to it.changedByUid,
+                    "note" to it.note
+                )
+            },
+
+            "resolutionNotes" to resolutionNotes,
+            "completionPhotoUrls" to completionPhotoUrls
         )
     }
 
+    // CONVERT FIRESTORE DOCUMENT TO REQUEST
     private fun DocumentSnapshot.toMaintenanceRequest(): MaintenanceRequest? {
         if (!exists()) return null
 
@@ -187,17 +285,23 @@ class FirebaseMaintenanceRequestRepository(
             description = getString("description") ?: "",
 
             category = getString("category")?.let { value ->
-                RequestCategory.values().firstOrNull { it.name == value }
+                RequestCategory.values().firstOrNull {
+                    it.name == value
+                }
             } ?: RequestCategory.OTHER,
 
             location = getString("location") ?: "",
 
             status = getString("status")?.let { value ->
-                RequestStatus.values().firstOrNull { it.name == value }
+                RequestStatus.values().firstOrNull {
+                    it.name == value
+                }
             } ?: RequestStatus.SUBMITTED,
 
             priority = getString("priority")?.let { value ->
-                RequestPriority.values().firstOrNull { it.name == value }
+                RequestPriority.values().firstOrNull {
+                    it.name == value
+                }
             } ?: RequestPriority.MEDIUM,
 
             assignedStaffUid = getString("assignedStaffUid"),
@@ -207,7 +311,37 @@ class FirebaseMaintenanceRequestRepository(
                 ?: emptyList(),
 
             createdAt = getLong("createdAt") ?: 0L,
-            updatedAt = getLong("updatedAt") ?: 0L
+            updatedAt = getLong("updatedAt") ?: 0L,
+
+            statusHistory = (get("statusHistory") as? List<*>)
+                ?.mapNotNull { item ->
+                    val data = item as? Map<*, *>
+                        ?: return@mapNotNull null
+
+                    val statusName = data["status"] as? String
+                        ?: return@mapNotNull null
+
+                    val historyStatus =
+                        RequestStatus.values().firstOrNull {
+                            it.name == statusName
+                        } ?: return@mapNotNull null
+
+                    RequestStatusHistory(
+                        status = historyStatus,
+                        changedAt =
+                            (data["changedAt"] as? Number)?.toLong() ?: 0L,
+                        changedByUid =
+                            data["changedByUid"] as? String ?: "",
+                        note = data["note"] as? String ?: ""
+                    )
+                } ?: emptyList(),
+
+            resolutionNotes = getString("resolutionNotes"),
+
+            completionPhotoUrls =
+                (get("completionPhotoUrls") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    ?: emptyList()
         )
     }
 }

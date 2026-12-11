@@ -1,4 +1,3 @@
-
 package com.dbu.campusmaintenance.domain.model
 
 data class MaintenanceRequest(
@@ -13,5 +12,10 @@ data class MaintenanceRequest(
     val assignedStaffUid: String? = null,
     val imageUrls: List<String> = emptyList(),
     val createdAt: Long = 0L,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+
+    // Tracking information
+    val statusHistory: List<RequestStatusHistory> = emptyList(),
+    val resolutionNotes: String? = null,
+    val completionPhotoUrls: List<String> = emptyList()
 )
