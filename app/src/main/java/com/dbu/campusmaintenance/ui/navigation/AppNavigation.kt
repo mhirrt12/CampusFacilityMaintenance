@@ -25,6 +25,8 @@ import com.dbu.campusmaintenance.viewmodel.StudentDashboardViewModel
 import com.dbu.campusmaintenance.ui.student.requests.create.CreateRequestScreen
 import com.dbu.campusmaintenance.viewmodel.CreateRequestViewModel
 import com.dbu.campusmaintenance.data.repository.ImageUploadRepositoryImpl
+import com.dbu.campusmaintenance.ui.student.requests.tracking.StudentTrackingScreen
+import com.dbu.campusmaintenance.viewmodel.StudentTrackingViewModel
 
 private fun isAuthorized(
     profile: UserProfile?,
@@ -220,11 +222,7 @@ fun AppNavigation() {
                     },
 
                     onViewRequests = {
-                        Toast.makeText(
-                            context,
-                            "Request tracking screen is coming next.",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        navController.navigate("student/tracking")
                     },
 
                     onProfileClick = {
@@ -296,6 +294,32 @@ fun AppNavigation() {
                     authViewModel.logout()
                     navController.navigate("login") {
                         popUpTo("student/create-request") {
+                            inclusive = true
+                        }
+                    }
+                }
+            }
+        }
+
+        // STUDENT REQUEST TRACKING
+        composable("student/tracking") {
+            if (isAuthorized(profile, UserRole.STUDENT)) {
+
+                val trackingViewModel: StudentTrackingViewModel = viewModel()
+
+                StudentTrackingScreen(
+                    studentUid = profile!!.uid,
+                    viewModel = trackingViewModel,
+                    onBack = {
+                        navController.popBackStack()
+                    }
+                )
+
+            } else {
+                LaunchedEffect(Unit) {
+                    authViewModel.logout()
+                    navController.navigate("login") {
+                        popUpTo("student/tracking") {
                             inclusive = true
                         }
                     }

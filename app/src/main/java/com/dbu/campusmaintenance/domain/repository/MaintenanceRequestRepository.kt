@@ -3,6 +3,7 @@ package com.dbu.campusmaintenance.domain.repository
 
 import com.dbu.campusmaintenance.domain.model.MaintenanceRequest
 import com.dbu.campusmaintenance.domain.model.RequestStatus
+import kotlinx.coroutines.flow.Flow
 
 interface MaintenanceRequestRepository {
 
@@ -10,9 +11,16 @@ interface MaintenanceRequestRepository {
 
     suspend fun getRequestById(requestId: String): MaintenanceRequest?
 
-    suspend fun getRequestsByStudent(studentUid: String): List<MaintenanceRequest>
+    suspend fun getRequestsByStudent(
+        studentUid: String
+    ): List<MaintenanceRequest>
 
     suspend fun getAllRequests(): List<MaintenanceRequest>
+
+    // Real-time student request tracking
+    fun observeStudentRequests(
+        studentUid: String
+    ): Flow<List<MaintenanceRequest>>
 
     suspend fun getStudentRequestsPage(
         studentUid: String,
@@ -27,7 +35,13 @@ interface MaintenanceRequestRepository {
 
     suspend fun updateRequest(request: MaintenanceRequest)
 
-    suspend fun assignRequest(requestId: String, staffUid: String)
+    suspend fun assignRequest(
+        requestId: String,
+        staffUid: String
+    )
 
-    suspend fun updateRequestStatus(requestId: String, status: RequestStatus)
+    suspend fun updateRequestStatus(
+        requestId: String,
+        status: RequestStatus
+    )
 }
