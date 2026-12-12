@@ -18,6 +18,7 @@ enum class RequestCategory {
  */
 enum class RequestStatus {
     SUBMITTED,
+    APPROVED,
     ASSIGNED,
     IN_PROGRESS,
     COMPLETED,

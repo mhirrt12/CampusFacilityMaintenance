@@ -16,6 +16,11 @@ interface MaintenanceRequestRepository {
     ): List<MaintenanceRequest>
 
     suspend fun getAllRequests(): List<MaintenanceRequest>
+    suspend fun reviewRequest(
+        requestId: String,
+        status: RequestStatus,
+        reason: String
+    )
 
     // Real-time student request tracking
     fun observeStudentRequests(

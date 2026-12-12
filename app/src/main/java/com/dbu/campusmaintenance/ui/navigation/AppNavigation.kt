@@ -27,6 +27,10 @@ import com.dbu.campusmaintenance.viewmodel.CreateRequestViewModel
 import com.dbu.campusmaintenance.data.repository.ImageUploadRepositoryImpl
 import com.dbu.campusmaintenance.ui.student.requests.tracking.StudentTrackingScreen
 import com.dbu.campusmaintenance.viewmodel.StudentTrackingViewModel
+import com.dbu.campusmaintenance.data.repository.FirebaseMaintenanceRequestRepository
+import com.dbu.campusmaintenance.viewmodel.AdminDashboardViewModel
+import com.dbu.campusmaintenance.ui.admin.requests.AdminRequestsScreen
+import com.dbu.campusmaintenance.viewmodel.AdminRequestViewModel
 
 private fun isAuthorized(
     profile: UserProfile?,
@@ -100,7 +104,47 @@ fun AppNavigation() {
                 }
             )
         }
+        composable("admin/requests") {
+            if (isAuthorized(profile, UserRole.ADMIN)) {
 
+                val requestViewModel: AdminRequestViewModel = viewModel(
+                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+                        override fun <T : androidx.lifecycle.ViewModel> create(
+                            modelClass: Class<T>
+                        ): T {
+                            if (modelClass.isAssignableFrom(AdminRequestViewModel::class.java)) {
+                                @Suppress("UNCHECKED_CAST")
+                                return AdminRequestViewModel(
+                                    repository = FirebaseMaintenanceRequestRepository()
+                                ) as T
+                            }
+                            throw IllegalArgumentException("Unknown ViewModel class")
+                        }
+                    }
+                )
+
+                val requestState by requestViewModel.uiState.collectAsState()
+
+                LaunchedEffect(profile!!.uid) {
+                    requestViewModel.loadRequests()
+                }
+
+                AdminRequestsScreen(
+                    uiState = requestState,
+                    onStatusFilter = requestViewModel::filterByStatus,
+                    onCategoryFilter = requestViewModel::filterByCategory,
+                    onClearFilters = requestViewModel::clearFilters,
+                    onReviewRequest = requestViewModel::reviewRequest,
+                    onUpdatePriority = requestViewModel::updatePriority
+                )
+            } else {
+                LaunchedEffect(Unit) {
+                    navController.navigate("login") {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            }
+        }
         // FIRST-TIME PASSWORD CHANGE
         composable("change-password") {
             if (
@@ -148,8 +192,32 @@ fun AppNavigation() {
         // ADMIN DASHBOARD
         composable("admin") {
             if (isAuthorized(profile, UserRole.ADMIN)) {
+
+                val adminViewModel: AdminDashboardViewModel = viewModel(
+                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+                        override fun <T : androidx.lifecycle.ViewModel> create(
+                            modelClass: Class<T>
+                        ): T {
+                            if (modelClass.isAssignableFrom(AdminDashboardViewModel::class.java)) {
+                                @Suppress("UNCHECKED_CAST")
+                                return AdminDashboardViewModel(
+                                    repository = FirebaseMaintenanceRequestRepository()
+                                ) as T
+                            }
+                            throw IllegalArgumentException("Unknown ViewModel class")
+                        }
+                    }
+                )
+
+                val adminState by adminViewModel.uiState.collectAsState()
+
+                LaunchedEffect(profile!!.uid) {
+                    adminViewModel.loadDashboard()
+                }
+
                 AdminDashboardScreen(
-                    adminName = profile!!.fullName,
+                    adminName = profile.fullName,
+                    uiState = adminState,
                     onLogout = {
                         authViewModel.logout()
                         navController.navigate("login") {
@@ -160,8 +228,12 @@ fun AppNavigation() {
                     },
                     onUserManagementClick = {
                         navController.navigate("user-management")
+                    },
+                    onMaintenanceRequestsClick = {
+                        navController.navigate("admin/requests")
                     }
                 )
+
             } else {
                 LaunchedEffect(Unit) {
                     authViewModel.logout()
