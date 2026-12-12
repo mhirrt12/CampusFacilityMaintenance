@@ -21,6 +21,7 @@ enum class RequestStatus {
     APPROVED,
     ASSIGNED,
     IN_PROGRESS,
+    PENDING_VERIFICATION,
     COMPLETED,
     REJECTED,
     CANCELLED
