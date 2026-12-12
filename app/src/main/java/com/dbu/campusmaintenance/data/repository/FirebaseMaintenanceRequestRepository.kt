@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
+
 class FirebaseMaintenanceRequestRepository(
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) : MaintenanceRequestRepository {
@@ -217,7 +218,37 @@ class FirebaseMaintenanceRequestRepository(
             it.toMaintenanceRequest()
         }
     }
+    override suspend fun reviewRequest(
+        requestId: String,
+        status: RequestStatus,
+        reason: String
+    ) {
+        require(requestId.isNotBlank()) { "Request ID is required." }
+        require(status == RequestStatus.APPROVED || status == RequestStatus.REJECTED) {
+            "Only APPROVED or REJECTED status is allowed."
+        }
+        require(reason.isNotBlank()) { "A review reason is required." }
 
+        val adminUid = FirebaseAuth.getInstance().currentUser?.uid
+            ?: throw IllegalStateException("Admin must be signed in.")
+
+        val currentTime = System.currentTimeMillis()
+
+        requestsCollection.document(requestId).update(
+            mapOf(
+                "status" to status.name,
+                "updatedAt" to currentTime,
+                "statusHistory" to FieldValue.arrayUnion(
+                    mapOf(
+                        "status" to status.name,
+                        "changedAt" to currentTime,
+                        "changedByUid" to adminUid,
+                        "note" to reason.trim()
+                    )
+                )
+            )
+        ).await()
+    }
     // UPDATE REQUEST STATUS AND RECORD HISTORY
     override suspend fun updateRequestStatus(
         requestId: String,

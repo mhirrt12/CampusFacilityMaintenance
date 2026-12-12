@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dbu.campusmaintenance.viewmodel.AdminDashboardUiState
 
 private val Navy = Color(0xFF14243A)
 private val Gold = Color(0xFFD6AD60)
@@ -25,12 +26,12 @@ private val Muted = Color(0xFF8490A3)
 @Composable
 fun AdminDashboardScreen(
     adminName: String = "Administrator",
+    uiState: AdminDashboardUiState,
     onLogout: () -> Unit = {},
-    onUserManagementClick: () -> Unit = {}
+    onUserManagementClick: () -> Unit = {},
+    onMaintenanceRequestsClick: () -> Unit = {}
 ) {
-    Scaffold(
-        containerColor = Background
-    ) { padding ->
+    Scaffold(containerColor = Background) { padding ->
 
         Column(
             modifier = Modifier
@@ -163,11 +164,8 @@ fun AdminDashboardScreen(
                 }
             }
 
-            Column(
-                modifier = Modifier.padding(20.dp)
-            ) {
+            Column(modifier = Modifier.padding(20.dp)) {
 
-                // Overview
                 Text(
                     "Overview",
                     fontSize = 21.sp,
@@ -183,21 +181,20 @@ fun AdminDashboardScreen(
 
                 Spacer(Modifier.height(16.dp))
 
+                // Request statistics
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     StatisticCard(
-                        icon = "👥",
-                        title = "Students",
-                        value = "—",
-                        modifier = Modifier.weight(1f)
+                        "📋", "Total",
+                        uiState.total.toString(),
+                        Modifier.weight(1f)
                     )
                     StatisticCard(
-                        icon = "🛠",
-                        title = "Staff",
-                        value = "—",
-                        modifier = Modifier.weight(1f)
+                        "⏳", "Pending",
+                        uiState.pending.toString(),
+                        Modifier.weight(1f)
                     )
                 }
 
@@ -208,22 +205,51 @@ fun AdminDashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     StatisticCard(
-                        icon = "📋",
-                        title = "Requests",
-                        value = "—",
-                        modifier = Modifier.weight(1f)
+                        "✓", "Approved",
+                        uiState.approved.toString(),
+                        Modifier.weight(1f)
                     )
                     StatisticCard(
-                        icon = "✓",
-                        title = "Resolved",
-                        value = "—",
-                        modifier = Modifier.weight(1f)
+                        "🛠", "Assigned",
+                        uiState.assigned.toString(),
+                        Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    StatisticCard(
+                        "🔧", "In Progress",
+                        uiState.inProgress.toString(),
+                        Modifier.weight(1f)
+                    )
+                    StatisticCard(
+                        "✓", "Resolved",
+                        uiState.resolved.toString(),
+                        Modifier.weight(1f)
+                    )
+                }
+
+                if (uiState.isLoading) {
+                    Spacer(Modifier.height(12.dp))
+                    CircularProgressIndicator()
+                }
+
+                uiState.error?.let { error ->
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = error,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp
                     )
                 }
 
                 Spacer(Modifier.height(28.dp))
 
-                // Management section
                 Text(
                     "Management",
                     fontSize = 21.sp,
@@ -251,7 +277,8 @@ fun AdminDashboardScreen(
                     icon = "📋",
                     title = "Maintenance Requests",
                     description = "Review, approve and assign maintenance requests",
-                    tag = "OPERATIONS"
+                    tag = "OPERATIONS",
+                    onClick = onMaintenanceRequestsClick
                 )
 
                 ManagementCard(
@@ -270,7 +297,6 @@ fun AdminDashboardScreen(
 
                 Spacer(Modifier.height(20.dp))
 
-                // Footer
                 HorizontalDivider(color = Color(0xFFE3E7EF))
 
                 Spacer(Modifier.height(16.dp))
@@ -312,9 +338,7 @@ private fun StatisticCard(
             defaultElevation = 3.dp
         )
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
-        ) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Text(icon, fontSize = 24.sp)
 
             Spacer(Modifier.height(12.dp))
@@ -362,7 +386,6 @@ private fun ManagementCard(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = Color(0xFFF0F2F7)
@@ -376,9 +399,7 @@ private fun ManagementCard(
 
             Spacer(Modifier.width(14.dp))
 
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     tag,
                     color = Gold,
