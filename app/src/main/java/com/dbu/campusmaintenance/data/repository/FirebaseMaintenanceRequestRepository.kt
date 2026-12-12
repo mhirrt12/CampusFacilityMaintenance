@@ -20,6 +20,7 @@ import com.dbu.campusmaintenance.data.model.AccountStatus
 import com.dbu.campusmaintenance.data.model.UserRole
 
 
+
 class FirebaseMaintenanceRequestRepository(
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) : MaintenanceRequestRepository {
@@ -225,7 +226,33 @@ class FirebaseMaintenanceRequestRepository(
             )
         }.await()
     }
+    override fun observeAssignedRequests(
+        staffUid: String
+    ): Flow<List<MaintenanceRequest>> = callbackFlow {
+        val currentUid = FirebaseAuth.getInstance().currentUser?.uid
 
+        if (currentUid == null || currentUid != staffUid) {
+            close(IllegalStateException("Unauthorized staff access."))
+            return@callbackFlow
+        }
+
+        val listener = requestsCollection
+            .whereEqualTo("assignedStaffUid", staffUid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                    return@addSnapshotListener
+                }
+
+                val requests = snapshot?.documents?.mapNotNull {
+                    it.toMaintenanceRequest()
+                } ?: emptyList()
+
+                trySend(requests)
+            }
+
+        awaitClose { listener.remove() }
+    }
 
     // GET STUDENT REQUESTS PAGE
     override suspend fun getStudentRequestsPage(
@@ -309,6 +336,77 @@ class FirebaseMaintenanceRequestRepository(
             )
         ).await()
     }
+
+    override suspend fun verifyCompletedWork(
+        requestId: String,
+        approved: Boolean,
+        reason: String
+    ) {
+        require(requestId.isNotBlank()) {
+            "Request ID cannot be empty."
+        }
+
+        require(reason.isNotBlank()) {
+            "Verification reason is required."
+        }
+        val adminUid = FirebaseAuth.getInstance().currentUser?.uid
+            ?: throw IllegalStateException("Admin must be logged in.")
+
+        val requestRef = requestsCollection.document(requestId)
+        val adminRef = firestore.collection("users").document(adminUid)
+
+        firestore.runTransaction { transaction ->
+            val requestSnapshot = transaction.get(requestRef)
+            val adminSnapshot = transaction.get(adminRef)
+
+            check(adminSnapshot.exists()) {
+                "Admin account not found."
+            }
+
+            check(adminSnapshot.getString("role") == "ADMIN") {
+                "Only admins can verify completed work."
+            }
+
+            check(adminSnapshot.getString("accountStatus") == "ACTIVE") {
+                "Admin account is not active."
+            }
+
+            check(requestSnapshot.exists()) {
+                "Maintenance request not found."
+            }
+
+            check(
+                requestSnapshot.getString("status") ==
+                        RequestStatus.PENDING_VERIFICATION.name
+            ) {
+                "This request is not awaiting verification."
+            }
+
+            val newStatus = if (approved) {
+                RequestStatus.COMPLETED
+            } else {
+                RequestStatus.IN_PROGRESS
+            }
+
+            val currentTime = System.currentTimeMillis()
+
+            val historyEntry = mapOf(
+                "status" to newStatus.name,
+                "changedAt" to currentTime,
+                "changedByUid" to adminUid,
+                "note" to reason.trim()
+            )
+
+            transaction.update(
+                requestRef,
+                mapOf(
+                    "status" to newStatus.name,
+                    "updatedAt" to currentTime,
+                    "statusHistory" to FieldValue.arrayUnion(historyEntry)
+                )
+            )
+        }.await()
+    }
     // UPDATE REQUEST STATUS AND RECORD HISTORY
     override suspend fun updateRequestStatus(
         requestId: String,
@@ -334,6 +432,144 @@ class FirebaseMaintenanceRequestRepository(
             )
             .await()
     }
+    // START ASSIGNED MAINTENANCE WORK
+    override suspend fun startAssignedWork(requestId: String) {
+        require(requestId.isNotBlank()) {
+            "Request ID cannot be empty."
+        }
+
+        val staffUid = FirebaseAuth.getInstance().currentUser?.uid
+            ?: throw IllegalStateException("Staff must be signed in.")
+
+        val requestRef = requestsCollection.document(requestId)
+        val staffRef = firestore.collection("users").document(staffUid)
+
+        firestore.runTransaction { transaction ->
+
+            val requestSnapshot = transaction.get(requestRef)
+            val staffSnapshot = transaction.get(staffRef)
+
+            check(
+                staffSnapshot.exists() &&
+                        staffSnapshot.getString("role") == UserRole.MAINTENANCE_STAFF.name &&
+                        staffSnapshot.getString("accountStatus") == AccountStatus.ACTIVE.name
+            ) {
+                "Only active maintenance staff can start work."
+            }
+
+            check(requestSnapshot.exists()) {
+                "Maintenance request does not exist."
+            }
+
+            check(
+                requestSnapshot.getString("assignedStaffUid") == staffUid
+            ) {
+                "You are not assigned to this request."
+            }
+
+            check(
+                requestSnapshot.getString("status") == RequestStatus.ASSIGNED.name
+            ) {
+                "Only assigned requests can be started."
+            }
+
+            val currentTime = System.currentTimeMillis()
+
+            transaction.update(
+                requestRef,
+                mapOf(
+                    "status" to RequestStatus.IN_PROGRESS.name,
+                    "updatedAt" to currentTime,
+                    "statusHistory" to FieldValue.arrayUnion(
+                        mapOf(
+                            "status" to RequestStatus.IN_PROGRESS.name,
+                            "changedAt" to currentTime,
+                            "changedByUid" to staffUid,
+                            "note" to "Maintenance work started."
+                        )
+                    )
+                )
+            )
+        }.await()
+    }
+
+    // SUBMIT COMPLETED WORK FOR ADMIN VERIFICATION
+    override suspend fun submitWorkForVerification(
+        requestId: String,
+        notes: String,
+        completionPhotoUrls: List<String>
+    ) {
+        require(requestId.isNotBlank()) {
+            "Request ID cannot be empty."
+        }
+
+        require(notes.isNotBlank()) {
+            "Please provide maintenance notes."
+        }
+
+        require(completionPhotoUrls.isNotEmpty()) {
+            "Please upload at least one completion photo."
+        }
+
+        require(completionPhotoUrls.size <= 5) {
+            "You can upload a maximum of 5 completion photos."
+        }
+
+        val staffUid = FirebaseAuth.getInstance().currentUser?.uid
+            ?: throw IllegalStateException("Staff must be signed in.")
+
+        val requestRef = requestsCollection.document(requestId)
+        val staffRef = firestore.collection("users").document(staffUid)
+
+        firestore.runTransaction { transaction ->
+
+            val requestSnapshot = transaction.get(requestRef)
+            val staffSnapshot = transaction.get(staffRef)
+
+            check(
+                staffSnapshot.exists() &&
+                        staffSnapshot.getString("role") == UserRole.MAINTENANCE_STAFF.name &&
+                        staffSnapshot.getString("accountStatus") == AccountStatus.ACTIVE.name
+            ) {
+                "Only active maintenance staff can submit completed work."
+            }
+
+            check(requestSnapshot.exists()) {
+                "Maintenance request does not exist."
+            }
+
+            check(requestSnapshot.getString("assignedStaffUid") == staffUid) {
+                "You are not assigned to this request."
+            }
+
+            check(
+                requestSnapshot.getString("status") == RequestStatus.IN_PROGRESS.name
+            ) {
+                "Only work in progress can be submitted for verification."
+            }
+
+            val currentTime = System.currentTimeMillis()
+
+            transaction.update(
+                requestRef,
+                mapOf(
+                    "status" to RequestStatus.PENDING_VERIFICATION.name,
+                    "resolutionNotes" to notes.trim(),
+                    "completionPhotoUrls" to completionPhotoUrls,
+                    "updatedAt" to currentTime,
+                    "statusHistory" to FieldValue.arrayUnion(
+                        mapOf(
+                            "status" to RequestStatus.PENDING_VERIFICATION.name,
+                            "changedAt" to currentTime,
+                            "changedByUid" to staffUid,
+                            "note" to "Work submitted for admin verification."
+                        )
+                    )
+                )
+            )
+        }.await()
+    }
+
 
     // CONVERT REQUEST TO FIRESTORE MAP
     private fun MaintenanceRequest.toMap(): Map<String, Any?> {

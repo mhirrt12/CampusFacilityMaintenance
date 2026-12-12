@@ -34,6 +34,15 @@ import com.dbu.campusmaintenance.viewmodel.AdminRequestViewModel
 import com.dbu.campusmaintenance.data.repository.FirebaseUserRepository
 import com.dbu.campusmaintenance.ui.admin.assignments.AssignmentScreen
 import com.dbu.campusmaintenance.viewmodel.AssignmentViewModel
+import com.dbu.campusmaintenance.ui.staff.dashboard.StaffDashboardScreen
+import com.dbu.campusmaintenance.viewmodel.StaffDashboardViewModel
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.dbu.campusmaintenance.domain.model.MaintenanceRequest
+import com.dbu.campusmaintenance.ui.staff.tasks.StaffTaskScreen
+import androidx.compose.runtime.remember
+import com.dbu.campusmaintenance.viewmodel.StaffTaskViewModel
 private fun isAuthorized(
     profile: UserProfile?,
     requiredRole: UserRole
@@ -69,6 +78,9 @@ fun AppNavigation() {
     val authState by authViewModel.uiState.collectAsState()
     val profile = authState.userProfile
     val context = LocalContext.current
+    var selectedStaffRequest by remember {
+        mutableStateOf<MaintenanceRequest?>(null)
+    }
 
     NavHost(
         navController = navController,
@@ -137,7 +149,8 @@ fun AppNavigation() {
                     onCategoryFilter = requestViewModel::filterByCategory,
                     onClearFilters = requestViewModel::clearFilters,
                     onReviewRequest = requestViewModel::reviewRequest,
-                    onUpdatePriority = requestViewModel::updatePriority
+                    onUpdatePriority = requestViewModel::updatePriority,
+                    onVerifyWork = requestViewModel::verifyCompletedWork
                 )
             } else {
                 LaunchedEffect(Unit) {
@@ -448,7 +461,50 @@ fun AppNavigation() {
         // MAINTENANCE STAFF DASHBOARD
         composable("staff") {
             if (isAuthorized(profile, UserRole.MAINTENANCE_STAFF)) {
-                Text("Maintenance Staff Dashboard")
+
+                val staffViewModel: StaffDashboardViewModel = viewModel(
+                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+                        override fun <T : androidx.lifecycle.ViewModel> create(
+                            modelClass: Class<T>
+                        ): T {
+                            if (modelClass.isAssignableFrom(StaffDashboardViewModel::class.java)) {
+                                @Suppress("UNCHECKED_CAST")
+                                return StaffDashboardViewModel(
+                                    repository = FirebaseMaintenanceRequestRepository()
+                                ) as T
+                            }
+                            throw IllegalArgumentException("Unknown ViewModel class")
+                        }
+                    }
+                )
+
+                val requests by staffViewModel.requests.collectAsState()
+                val isLoading by staffViewModel.isLoading.collectAsState()
+                val error by staffViewModel.error.collectAsState()
+
+                LaunchedEffect(profile!!.uid) {
+                    staffViewModel.loadAssignedRequests(profile.uid)
+                }
+
+                StaffDashboardScreen(
+                    staffName = profile.fullName,
+                    requests = requests,
+                    isLoading = isLoading,
+                    error = error,onRequestClick = { request ->
+                        selectedStaffRequest = request
+                        navController.navigate("staff/task")
+                    },
+                    onLogout = {
+                        authViewModel.logout()
+                        navController.navigate("login") {
+                            popUpTo("staff") {
+                                inclusive = true
+                            }
+                            launchSingleTop = true
+                        }
+                    }
+                )
+
             } else {
                 LaunchedEffect(Unit) {
                     authViewModel.logout()
@@ -460,5 +516,57 @@ fun AppNavigation() {
                 }
             }
         }
+        // STAFF TASK DETAILS
+
+// STAFF TASK DETAILS
+        composable("staff/task") {
+            if (isAuthorized(profile, UserRole.MAINTENANCE_STAFF)) {
+                val imageUploadRepository = ImageUploadRepositoryImpl(
+                    context.applicationContext
+                )
+                val taskViewModel: StaffTaskViewModel = viewModel(
+                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+                        override fun <T : androidx.lifecycle.ViewModel> create(
+                            modelClass: Class<T>
+                        ): T {
+                            if (modelClass.isAssignableFrom(StaffTaskViewModel::class.java)) {
+                                @Suppress("UNCHECKED_CAST")
+                                return StaffTaskViewModel(
+                                    repository = FirebaseMaintenanceRequestRepository(),
+                                    imageUploadRepository = imageUploadRepository
+                                ) as T
+                            }
+
+                            throw IllegalArgumentException("Unknown ViewModel class")
+                        }
+                    }
+                )
+
+                val request = selectedStaffRequest
+
+                if (request != null) {
+                    StaffTaskScreen(
+                        request = request,
+                        viewModel = taskViewModel,
+                        onBack = {
+                            navController.popBackStack()
+                        }
+                    )
+                } else {
+                    LaunchedEffect(Unit) {
+                        navController.popBackStack()
+                    }
+                }
+
+            } else {
+                LaunchedEffect(Unit) {
+                    authViewModel.logout()
+                    navController.navigate("login") {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            }
+        }
+
     }
 }

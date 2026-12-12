@@ -95,7 +95,36 @@ class AdminRequestViewModel(
             }
         }
     }
+    fun verifyCompletedWork(
+        requestId: String,
+        approved: Boolean,
+        reason: String
+    ) {
+        viewModelScope.launch {
+            try {
+                repository.verifyCompletedWork(
+                    requestId = requestId,
+                    approved = approved,
+                    reason = reason
+                )
 
+                _uiState.value = _uiState.value.copy(
+                    message = if (approved) {
+                        "Work approved successfully."
+                    } else {
+                        "Work rejected. Staff can continue the task."
+                    },
+                    error = null
+                )
+
+                loadRequests()
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = e.message ?: "Failed to verify completed work."
+                )
+            }
+        }
+    }
     fun updatePriority(
         request: MaintenanceRequest,
         priority: RequestPriority

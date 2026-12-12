@@ -10,18 +10,30 @@ interface MaintenanceRequestRepository {
     suspend fun createRequest(request: MaintenanceRequest): String
 
     suspend fun getRequestById(requestId: String): MaintenanceRequest?
+    suspend fun startAssignedWork(requestId: String)
 
     suspend fun getRequestsByStudent(
         studentUid: String
     ): List<MaintenanceRequest>
-
+    suspend fun submitWorkForVerification(
+        requestId: String,
+        notes: String,
+        completionPhotoUrls: List<String>
+    )
     suspend fun getAllRequests(): List<MaintenanceRequest>
     suspend fun reviewRequest(
         requestId: String,
         status: RequestStatus,
         reason: String
     )
-
+    suspend fun verifyCompletedWork(
+        requestId: String,
+        approved: Boolean,
+        reason: String
+    )
+    fun observeAssignedRequests(
+        staffUid: String
+    ): Flow<List<MaintenanceRequest>>
     // Real-time student request tracking
     fun observeStudentRequests(
         studentUid: String
