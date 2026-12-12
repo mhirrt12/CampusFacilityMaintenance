@@ -29,8 +29,9 @@ fun AdminDashboardScreen(
     uiState: AdminDashboardUiState,
     onLogout: () -> Unit = {},
     onUserManagementClick: () -> Unit = {},
-    onMaintenanceRequestsClick: () -> Unit = {}
-) {
+    onMaintenanceRequestsClick: () -> Unit = {},
+    onStaffAssignmentClick: () -> Unit = {}
+){
     Scaffold(containerColor = Background) { padding ->
 
         Column(
@@ -280,7 +281,13 @@ fun AdminDashboardScreen(
                     tag = "OPERATIONS",
                     onClick = onMaintenanceRequestsClick
                 )
-
+                ManagementCard(
+                    icon = "🛠",
+                    title = "Staff Assignment",
+                    description = "Assign approved maintenance requests to available staff",
+                    tag = "STAFF OPERATIONS",
+                    onClick = onStaffAssignmentClick
+                )
                 ManagementCard(
                     icon = "📊",
                     title = "Reports & Analytics",

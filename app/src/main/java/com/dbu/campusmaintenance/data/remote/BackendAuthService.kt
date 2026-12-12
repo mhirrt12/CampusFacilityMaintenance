@@ -14,7 +14,7 @@ class BackendAuthService {
     companion object {
         // Replace this with your computer's LAN IP address
         // when testing on a physical Android phone.
-        private const val BASE_URL = "http://192.168.137.186:3000"
+        private const val BASE_URL = "http://192.168.173.14:3000"
     }
 
     private val firebaseAuth = FirebaseAuth.getInstance()

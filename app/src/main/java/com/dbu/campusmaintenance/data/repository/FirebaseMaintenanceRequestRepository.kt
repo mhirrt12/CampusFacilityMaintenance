@@ -16,6 +16,8 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+import com.dbu.campusmaintenance.data.model.AccountStatus
+import com.dbu.campusmaintenance.data.model.UserRole
 
 
 class FirebaseMaintenanceRequestRepository(
@@ -141,14 +143,72 @@ class FirebaseMaintenanceRequestRepository(
     }
 
     // ASSIGN REQUEST TO MAINTENANCE STAFF
+
+    // ASSIGN REQUEST TO MAINTENANCE STAFF
     override suspend fun assignRequest(
         requestId: String,
         staffUid: String
     ) {
-        val currentTime = System.currentTimeMillis()
+        require(requestId.isNotBlank()) {
+            "Request ID cannot be empty."
+        }
 
-        requestsCollection.document(requestId)
-            .update(
+        require(staffUid.isNotBlank()) {
+            "Staff UID cannot be empty."
+        }
+
+        val adminUid = FirebaseAuth.getInstance().currentUser?.uid
+            ?: throw IllegalStateException("Admin must be signed in.")
+
+        val requestRef = requestsCollection.document(requestId)
+        val adminRef = firestore.collection("users").document(adminUid)
+        val staffRef = firestore.collection("users").document(staffUid)
+
+        firestore.runTransaction { transaction ->
+
+            // Read all documents before making any writes.
+            val requestSnapshot = transaction.get(requestRef)
+            val adminSnapshot = transaction.get(adminRef)
+            val staffSnapshot = transaction.get(staffRef)
+
+            // Validate administrator.
+            check(
+                adminSnapshot.exists() &&
+                        adminSnapshot.getString("role") == UserRole.ADMIN.name &&
+                        adminSnapshot.getString("accountStatus") == AccountStatus.ACTIVE.name
+            ) {
+                "Only active administrators can assign requests."
+            }
+
+            // Validate maintenance staff.
+            check(
+                staffSnapshot.exists() &&
+                        staffSnapshot.getString("role") == UserRole.MAINTENANCE_STAFF.name &&
+                        staffSnapshot.getString("accountStatus") == AccountStatus.ACTIVE.name
+            ) {
+                "Selected user is not an active maintenance staff member."
+            }
+
+            // Validate request.
+            check(requestSnapshot.exists()) {
+                "Maintenance request does not exist."
+            }
+
+            check(
+                requestSnapshot.getString("status") == RequestStatus.APPROVED.name
+            ) {
+                "Only approved requests can be assigned."
+            }
+
+            check(requestSnapshot.getString("assignedStaffUid").isNullOrBlank()) {
+                "This request has already been assigned."
+            }
+
+            val currentTime = System.currentTimeMillis()
+
+            // Record assignment and update request status.
+            transaction.update(
+                requestRef,
                 mapOf(
                     "assignedStaffUid" to staffUid,
                     "status" to RequestStatus.ASSIGNED.name,
@@ -157,15 +217,15 @@ class FirebaseMaintenanceRequestRepository(
                         mapOf(
                             "status" to RequestStatus.ASSIGNED.name,
                             "changedAt" to currentTime,
-                            "changedByUid" to
-                                    (FirebaseAuth.getInstance().currentUser?.uid ?: ""),
-                            "note" to "Request assigned to maintenance staff"
+                            "changedByUid" to adminUid,
+                            "note" to "Request assigned to ${staffSnapshot.getString("fullName") ?: staffUid}"
                         )
                     )
                 )
             )
-            .await()
+        }.await()
     }
+
 
     // GET STUDENT REQUESTS PAGE
     override suspend fun getStudentRequestsPage(
