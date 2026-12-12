@@ -17,22 +17,31 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dbu.campusmaintenance.data.model.UsernameGenerator
 import com.dbu.campusmaintenance.data.remote.BackendUserService
+import com.dbu.campusmaintenance.data.remote.ManagedUser
+import com.dbu.campusmaintenance.viewmodel.UserManagementViewModel
 import kotlinx.coroutines.launch
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import java.io.File
 
 private val Navy = Color(0xFF101C36)
 private val Gold = Color(0xFFD6AD60)
 private val PageBackground = Color(0xFFF5F6FA)
 private val MutedText = Color(0xFF788399)
+private val SuccessGreen = Color(0xFF287A50)
+private val DangerRed = Color(0xFFB42318)
 
 @Composable
 fun UserManagementScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    viewModel: UserManagementViewModel = viewModel()
 ) {
-    var selectedRole by remember {
-        mutableStateOf("STUDENT")
-    }
+    var selectedRole by remember { mutableStateOf("STUDENT") }
 
     var fullName by remember { mutableStateOf("") }
     var studentId by remember { mutableStateOf("") }
@@ -47,22 +56,83 @@ fun UserManagementScreen(
     }
 
     var isCreating by remember { mutableStateOf(false) }
-
     var createdUsername by remember { mutableStateOf("") }
     var createdPassword by remember { mutableStateOf("") }
 
+    var selectedUser by remember { mutableStateOf<ManagedUser?>(null) }
+    var selectedStatus by remember { mutableStateOf("") }
+    var isUpdatingStatus by remember { mutableStateOf(false) }
+
+    var resetUser by remember { mutableStateOf<ManagedUser?>(null) }
+    var isResettingPassword by remember { mutableStateOf(false) }
+
+    var resetUsername by remember { mutableStateOf("") }
+    var resetTemporaryPassword by remember { mutableStateOf("") }
+
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    var selectedExcelFile by remember {
+        mutableStateOf<File?>(null)
+    }
+
+    val isImporting by viewModel.isImporting.collectAsState()
+    val importResult by viewModel.importResult.collectAsState()
+
+    val excelPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+
+        if (uri != null) {
+            try {
+                val inputStream = context.contentResolver.openInputStream(uri)
+                    ?: throw Exception("Cannot open selected file.")
+
+                val tempFile = File(
+                    context.cacheDir,
+                    "student_import.xlsx"
+                )
+
+                inputStream.use { input ->
+                    tempFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+
+                selectedExcelFile = tempFile
+                errorMessage = ""
+                successMessage = ""
+                viewModel.clearImportResult()
+
+            } catch (e: Exception) {
+                errorMessage = e.message ?: "Could not read Excel file."
+            }
+        }
+    }
     val backendUserService = remember { BackendUserService() }
 
     val isStudent = selectedRole == "STUDENT"
+
+    val users by viewModel.users.collectAsState()
+    val isLoadingUsers by viewModel.isLoading.collectAsState()
+    val usersError by viewModel.error.collectAsState()
+    val statusMessage by viewModel.message.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.loadUsers()
+    }
+
+    LaunchedEffect(statusMessage) {
+        if (!statusMessage.isNullOrBlank()) {
+            successMessage = statusMessage!!
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(PageBackground)
     ) {
-
-        // Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -90,7 +160,7 @@ fun UserManagementScreen(
                 )
 
                 Text(
-                    text = "Create University Account",
+                    text = "Manage University Accounts",
                     color = Color.White,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold
@@ -105,11 +175,7 @@ fun UserManagementScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-
-            // Introduction
-            Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "New Account",
                     fontSize = 23.sp,
@@ -124,13 +190,10 @@ fun UserManagementScreen(
                 )
             }
 
-            // Role selection
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color.White
-                )
+                colors = CardDefaults.cardColors(containerColor = Color.White)
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -144,9 +207,7 @@ fun UserManagementScreen(
                         letterSpacing = 1.5.sp
                     )
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         RoleOption(
                             title = "Student",
                             selected = isStudent,
@@ -176,13 +237,10 @@ fun UserManagementScreen(
                 }
             }
 
-            // Personal information
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color.White
-                )
+                colors = CardDefaults.cardColors(containerColor = Color.White)
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -211,7 +269,7 @@ fun UserManagementScreen(
                         FormField(
                             label = "University Student ID",
                             value = studentId,
-                            placeholder = "Example: DBU1601283",
+                            placeholder = "Example: DBU123456",
                             onValueChange = {
                                 studentId = it
                                 errorMessage = ""
@@ -246,7 +304,6 @@ fun UserManagementScreen(
                 }
             }
 
-            // Account credentials
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -271,9 +328,7 @@ fun UserManagementScreen(
                         fontSize = 13.sp
                     )
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = generatedUsername,
                             onValueChange = {},
@@ -289,12 +344,10 @@ fun UserManagementScreen(
                             onClick = {
                                 generatedUsername =
                                     UsernameGenerator.generateCandidate()
-                                errorMessage = ""
-                                successMessage = ""
                             }
                         ) {
                             Text(
-                                text = "Generate",
+                                "Generate",
                                 color = Navy,
                                 fontWeight = FontWeight.Bold
                             )
@@ -310,7 +363,6 @@ fun UserManagementScreen(
                 }
             }
 
-            // Error message
             if (errorMessage.isNotBlank()) {
                 Text(
                     text = errorMessage,
@@ -319,16 +371,14 @@ fun UserManagementScreen(
                 )
             }
 
-            // Success message
             if (successMessage.isNotBlank()) {
                 Text(
                     text = successMessage,
-                    color = Color(0xFF287A50),
+                    color = SuccessGreen,
                     fontSize = 13.sp
                 )
             }
 
-            // Created account credentials
             if (createdUsername.isNotBlank()) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -343,11 +393,10 @@ fun UserManagementScreen(
                         Text(
                             text = "ACCOUNT CREATED SUCCESSFULLY",
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF287A50)
+                            color = SuccessGreen
                         )
 
                         Text("Username: $createdUsername")
-
                         Text("Temporary password: $createdPassword")
 
                         Text(
@@ -358,7 +407,6 @@ fun UserManagementScreen(
                 }
             }
 
-            // Create account button
             Button(
                 onClick = {
                     errorMessage = ""
@@ -375,8 +423,12 @@ fun UserManagementScreen(
                             errorMessage = "Please enter the department."
                         }
 
-                        isStudent && studentId.isBlank() -> {
-                            errorMessage = "Please enter the student ID."
+                        isStudent &&
+                                !Regex("^DBU\\d{6}$").matches(
+                                    studentId.trim().uppercase()
+                                ) -> {
+                            errorMessage =
+                                "Student ID must be DBU followed by exactly 6 digits."
                         }
 
                         isStudent && year.toIntOrNull() == null -> {
@@ -392,30 +444,27 @@ fun UserManagementScreen(
 
                             scope.launch {
                                 try {
-                                    val account =
-                                        backendUserService.createAccount(
-                                            fullName = fullName,
-                                            department = department,
-                                            role = selectedRole,
-                                            studentId = if (isStudent) {
-                                                studentId
-                                            } else {
-                                                null
-                                            },
-                                            year = if (isStudent) {
-                                                year.toIntOrNull()
-                                            } else {
-                                                null
-                                            }
-                                        )
+                                    val account = backendUserService.createAccount(
+                                        fullName = fullName,
+                                        department = department,
+                                        role = selectedRole,
+                                        studentId = if (isStudent) {
+                                            studentId.trim().uppercase()
+                                        } else {
+                                            null
+                                        },
+                                        year = if (isStudent) {
+                                            year.toIntOrNull()
+                                        } else {
+                                            null
+                                        }
+                                    )
 
                                     createdUsername = account.username
                                     createdPassword = account.temporaryPassword
-
                                     successMessage =
                                         "University account created successfully."
 
-                                    // Clear the form after success.
                                     fullName = ""
                                     studentId = ""
                                     department = ""
@@ -424,6 +473,7 @@ fun UserManagementScreen(
                                     generatedUsername =
                                         UsernameGenerator.generateCandidate()
 
+                                    viewModel.loadUsers()
                                 } catch (e: Exception) {
                                     errorMessage = e.message
                                         ?: "Account creation failed."
@@ -439,9 +489,7 @@ fun UserManagementScreen(
                     .fillMaxWidth()
                     .height(55.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Navy
-                )
+                colors = ButtonDefaults.buttonColors(containerColor = Navy)
             ) {
                 if (isCreating) {
                     CircularProgressIndicator(
@@ -456,6 +504,444 @@ fun UserManagementScreen(
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
+                }
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "BULK STUDENT IMPORT",
+                        color = Navy,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+
+                    Text(
+                        text = "Import multiple student accounts using an Excel spreadsheet.",
+                        color = MutedText,
+                        fontSize = 13.sp
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            excelPicker.launch(
+                                arrayOf(
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                )
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isImporting
+                    ) {
+                        Text("Choose Excel File (.xlsx)")
+                    }
+
+                    selectedExcelFile?.let { file ->
+                        Text(
+                            text = "Selected: ${file.name}",
+                            color = SuccessGreen,
+                            fontSize = 13.sp
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            selectedExcelFile?.let {
+                                viewModel.importStudentsFromExcel(it)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        enabled = selectedExcelFile != null && !isImporting,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Navy
+                        )
+                    ) {
+                        if (isImporting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text("Import Students")
+                        }
+                    }
+
+                    importResult?.let { result ->
+                        Text(
+                            text = "Successfully imported: ${result.importedCount}",
+                            color = SuccessGreen,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        if (result.errors.isNotEmpty()) {
+                            Text(
+                                text = "Import errors:",
+                                color = DangerRed,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            result.errors.forEach { error ->
+                                Text(
+                                    text = "• $error",
+                                    color = DangerRed,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        if (result.imported.isNotEmpty()) {
+                            Text(
+                                text = "Temporary credentials",
+                                color = Navy,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            result.imported.forEach { account ->
+                                Text(
+                                    text = "Username: ${account.username}\nTemporary password: ${account.temporaryPassword}",
+                                    color = Navy,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = Color(0xFFE0E4EC))
+
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Existing Accounts",
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Navy
+                    )
+
+                    TextButton(
+                        onClick = { viewModel.loadUsers() },
+                        enabled = !isLoadingUsers
+                    ) {
+                        Text("Refresh", color = Navy)
+                    }
+                }
+
+                if (isLoadingUsers) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = Navy)
+                    }
+                }
+
+                if (usersError != null) {
+                    Text(
+                        text = usersError ?: "",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 13.sp
+                    )
+                }
+
+                if (!isLoadingUsers && users.isEmpty() && usersError == null) {
+                    Text(
+                        text = "No accounts found.",
+                        color = MutedText,
+                        fontSize = 14.sp
+                    )
+                }
+
+                users.forEach { user ->
+                    ManagedUserCard(
+                        user = user,
+                        onActivate = {
+                            selectedUser = user
+                            selectedStatus = "ACTIVE"
+                        },
+                        onDisable = {
+                            selectedUser = user
+                            selectedStatus = "DISABLED"
+                        },
+                        onResetPassword = {
+                            resetUser = user
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    // Account activation and disable confirmation dialog.
+    val userToUpdate = selectedUser
+
+    if (userToUpdate != null) {
+        val activating = selectedStatus == "ACTIVE"
+
+        AlertDialog(
+            onDismissRequest = {
+                if (!isUpdatingStatus) selectedUser = null
+            },
+            title = {
+                Text(if (activating) "Activate Account?" else "Disable Account?")
+            },
+            text = {
+                Text(
+                    if (activating) {
+                        "Activate ${userToUpdate.fullName}'s account? They will be able to sign in and must change their temporary password."
+                    } else {
+                        "Disable ${userToUpdate.fullName}'s account? They will no longer be able to sign in."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isUpdatingStatus,
+                    onClick = {
+                        isUpdatingStatus = true
+                        viewModel.updateAccountStatus(
+                            userToUpdate.uid,
+                            selectedStatus
+                        )
+                        selectedUser = null
+                        isUpdatingStatus = false
+                    }
+                ) {
+                    Text(
+                        text = if (activating) "Activate" else "Disable",
+                        color = if (activating) SuccessGreen else DangerRed
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isUpdatingStatus,
+                    onClick = { selectedUser = null }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Password reset confirmation dialog.
+    val userToReset = resetUser
+
+    if (userToReset != null) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isResettingPassword) resetUser = null
+            },
+            title = {
+                Text("Reset Account Password?")
+            },
+            text = {
+                Text(
+                    "Generate a new temporary password for ${userToReset.fullName}? Their next login will require a password change."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isResettingPassword,
+                    onClick = {
+                        scope.launch {
+                            isResettingPassword = true
+                            errorMessage = ""
+                            successMessage = ""
+                            resetTemporaryPassword = ""
+                            resetUsername = ""
+
+                            try {
+                                val result =
+                                    backendUserService.resetManagedUserPassword(
+                                        userToReset.uid
+                                    )
+
+                                resetUsername = result.username
+                                resetTemporaryPassword = result.temporaryPassword
+
+                                successMessage =
+                                    "Password reset successfully. Share the temporary credentials securely."
+
+                                viewModel.loadUsers()
+                            } catch (e: Exception) {
+                                errorMessage = e.message
+                                    ?: "Failed to reset account password."
+                            } finally {
+                                isResettingPassword = false
+                                resetUser = null
+                            }
+                        }
+                    }
+                ) {
+                    if (isResettingPassword) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text("Reset Password", color = DangerRed)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isResettingPassword,
+                    onClick = { resetUser = null }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Display newly generated temporary password.
+    if (resetTemporaryPassword.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = {
+                resetTemporaryPassword = ""
+                resetUsername = ""
+            },
+            title = {
+                Text("Password Reset Successful")
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Username: $resetUsername")
+
+                    Text(
+                        text = "Temporary password:",
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Surface(
+                        color = PageBackground,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = resetTemporaryPassword,
+                            modifier = Modifier.padding(12.dp),
+                            color = Navy,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Text(
+                        text = "Share this password securely. The user must change it at their next login.",
+                        fontSize = 12.sp,
+                        color = MutedText
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        resetTemporaryPassword = ""
+                        resetUsername = ""
+                    }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ManagedUserCard(
+    user: ManagedUser,
+    onActivate: () -> Unit,
+    onDisable: () -> Unit,
+    onResetPassword: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Text(
+                text = user.fullName,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = Navy
+            )
+
+            Text("Username: ${user.username}")
+            Text("Role: ${user.role}")
+            Text("Department: ${user.department}")
+
+            user.studentId?.let {
+                Text("Student ID: $it")
+            }
+
+            user.year?.let {
+                Text("Academic Year: $it")
+            }
+
+            Text(
+                text = "Status: ${user.accountStatus}",
+                color = when (user.accountStatus) {
+                    "ACTIVE" -> SuccessGreen
+                    "DISABLED" -> DangerRed
+                    else -> MutedText
+                },
+                fontWeight = FontWeight.SemiBold
+            )
+
+            when (user.accountStatus) {
+                "PENDING_ACTIVATION", "DISABLED" -> {
+                    Button(
+                        onClick = onActivate,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SuccessGreen
+                        )
+                    ) {
+                        Text("Activate Account")
+                    }
+                }
+
+                "ACTIVE" -> {
+                    OutlinedButton(
+                        onClick = onDisable,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = DangerRed
+                        ),
+                        border = BorderStroke(1.dp, DangerRed)
+                    ) {
+                        Text("Disable Account")
+                    }
+
+                    OutlinedButton(
+                        onClick = onResetPassword,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = Navy
+                        ),
+                        border = BorderStroke(1.dp, Navy)
+                    ) {
+                        Text("Reset Password")
+                    }
                 }
             }
         }
@@ -474,10 +960,7 @@ private fun RoleOption(
         modifier = modifier.heightIn(min = 52.dp),
         shape = RoundedCornerShape(12.dp),
         color = if (selected) Navy else PageBackground,
-        border = if (selected) null else BorderStroke(
-            1.dp,
-            Color.LightGray
-        )
+        border = if (selected) null else BorderStroke(1.dp, Color.LightGray)
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -500,9 +983,7 @@ private fun FormField(
     placeholder: String,
     onValueChange: (String) -> Unit
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(
             text = label,
             color = Navy,
@@ -515,10 +996,7 @@ private fun FormField(
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
             placeholder = {
-                Text(
-                    text = placeholder,
-                    color = MutedText
-                )
+                Text(text = placeholder, color = MutedText)
             },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),

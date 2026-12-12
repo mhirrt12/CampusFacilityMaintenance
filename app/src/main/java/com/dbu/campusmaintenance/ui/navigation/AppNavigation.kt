@@ -206,7 +206,10 @@ fun AppNavigation() {
         composable("change-password") {
             if (
                 profile != null &&
-                profile.accountStatus == AccountStatus.PENDING_ACTIVATION &&
+                profile.accountStatus in listOf(
+                    AccountStatus.PENDING_ACTIVATION,
+                    AccountStatus.ACTIVE
+                ) &&
                 profile.mustChangePassword
             ) {
                 ChangePasswordScreen(

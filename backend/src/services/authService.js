@@ -1,6 +1,7 @@
 
 const { auth, db } = require("../config/firebase");
 
+
 async function completeFirstLogin(uid, newPassword) {
     if (!newPassword || newPassword.length < 8) {
         throw new Error("Password must contain at least 8 characters.");
@@ -16,18 +17,16 @@ async function completeFirstLogin(uid, newPassword) {
     const profile = snapshot.data();
 
     if (
-        profile.accountStatus !== "PENDING_ACTIVATION" ||
+        !["PENDING_ACTIVATION", "ACTIVE"].includes(profile.accountStatus) ||
         profile.mustChangePassword !== true
     ) {
-        throw new Error("This account does not require first-time activation.");
+        throw new Error("This account does not require a password change.");
     }
 
-    // Change the Firebase Authentication password.
     await auth.updateUser(uid, {
         password: newPassword
     });
 
-    // Activate the Firestore profile.
     await userRef.update({
         mustChangePassword: false,
         accountStatus: "ACTIVE",
@@ -35,10 +34,9 @@ async function completeFirstLogin(uid, newPassword) {
     });
 
     return {
-        message: "Password changed and account activated successfully."
+        message: "Password changed successfully."
     };
 }
-
 module.exports = {
     completeFirstLogin
 };

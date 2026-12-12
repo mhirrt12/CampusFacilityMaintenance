@@ -12,8 +12,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import android.util.Log
-import com.google.firebase.auth.FirebaseAuth
 
 data class AuthUiState(
     val isLoading: Boolean = false,
@@ -39,13 +37,6 @@ class AuthViewModel(
 
             try {
                 val uid = authRepository.login(username, password)
-                FirebaseAuth.getInstance().currentUser?.getIdToken(true)
-                    ?.addOnSuccessListener { result ->
-                        Log.d("FIREBASE_TOKEN", result.token ?: "Token is null")
-                    }
-                    ?.addOnFailureListener { error ->
-                        Log.e("FIREBASE_TOKEN", "Token error", error)
-                    }
 
                 val profile = userRepository.getUserProfile(uid)
                     ?: throw Exception("User profile not found.")
@@ -56,11 +47,8 @@ class AuthViewModel(
                     }
 
                     AccountStatus.ACTIVE -> {
-                        if (profile.mustChangePassword) {
-                            throw Exception(
-                                "Account status is inconsistent. Contact an administrator."
-                            )
-                        }
+                        // Both normal login and password-reset login are allowed.
+                        // Navigation must require a password change when needed.
                     }
 
                     AccountStatus.PENDING_ACTIVATION -> {
@@ -98,11 +86,13 @@ class AuthViewModel(
                     ?: throw Exception("User profile not found.")
 
                 if (
-                    profile.accountStatus != AccountStatus.PENDING_ACTIVATION ||
-                    !profile.mustChangePassword
+                    profile.accountStatus !in listOf(
+                        AccountStatus.PENDING_ACTIVATION,
+                        AccountStatus.ACTIVE
+                    ) || !profile.mustChangePassword
                 ) {
                     throw Exception(
-                        "This account does not require first-time activation."
+                        "This account does not require a password change."
                     )
                 }
 
@@ -119,7 +109,9 @@ class AuthViewModel(
                     updatedProfile.accountStatus != AccountStatus.ACTIVE ||
                     updatedProfile.mustChangePassword
                 ) {
-                    throw Exception("Account activation could not be verified.")
+                    throw Exception(
+                        "Account activation could not be verified."
+                    )
                 }
 
                 _uiState.value = AuthUiState(
