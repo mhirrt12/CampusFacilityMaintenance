@@ -31,7 +31,9 @@ import com.dbu.campusmaintenance.data.repository.FirebaseMaintenanceRequestRepos
 import com.dbu.campusmaintenance.viewmodel.AdminDashboardViewModel
 import com.dbu.campusmaintenance.ui.admin.requests.AdminRequestsScreen
 import com.dbu.campusmaintenance.viewmodel.AdminRequestViewModel
-
+import com.dbu.campusmaintenance.data.repository.FirebaseUserRepository
+import com.dbu.campusmaintenance.ui.admin.assignments.AssignmentScreen
+import com.dbu.campusmaintenance.viewmodel.AssignmentViewModel
 private fun isAuthorized(
     profile: UserProfile?,
     requiredRole: UserRole
@@ -145,6 +147,48 @@ fun AppNavigation() {
                 }
             }
         }
+        // ADMIN STAFF ASSIGNMENT
+        composable("admin/assignments") {
+            if (isAuthorized(profile, UserRole.ADMIN)) {
+
+                val assignmentViewModel: AssignmentViewModel = viewModel(
+                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+                        override fun <T : androidx.lifecycle.ViewModel> create(
+                            modelClass: Class<T>
+                        ): T {
+                            if (modelClass.isAssignableFrom(AssignmentViewModel::class.java)) {
+                                @Suppress("UNCHECKED_CAST")
+                                return AssignmentViewModel(
+                                    requestRepository = FirebaseMaintenanceRequestRepository(),
+                                    userRepository = FirebaseUserRepository()
+                                ) as T
+                            }
+
+                            throw IllegalArgumentException("Unknown ViewModel class")
+                        }
+                    }
+                )
+
+                val assignmentState by assignmentViewModel.uiState.collectAsState()
+
+                LaunchedEffect(profile!!.uid) {
+                    assignmentViewModel.loadAssignmentData()
+                }
+
+                AssignmentScreen(
+                    uiState = assignmentState,
+                    onAssignRequest = assignmentViewModel::assignRequest,
+                    onRefresh = assignmentViewModel::loadAssignmentData
+                )
+
+            } else {
+                LaunchedEffect(Unit) {
+                    navController.navigate("login") {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            }
+        }
         // FIRST-TIME PASSWORD CHANGE
         composable("change-password") {
             if (
@@ -231,6 +275,9 @@ fun AppNavigation() {
                     },
                     onMaintenanceRequestsClick = {
                         navController.navigate("admin/requests")
+                    } ,
+                    onStaffAssignmentClick = {
+                        navController.navigate("admin/assignments")
                     }
                 )
 

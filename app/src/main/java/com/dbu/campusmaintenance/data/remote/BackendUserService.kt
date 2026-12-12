@@ -18,7 +18,7 @@ data class CreatedAccount(
 class BackendUserService {
 
     companion object {
-        private const val BASE_URL = "http://192.168.137.103:3000"
+        private const val BASE_URL = "http://192.168.173.14:3000"
     }
 
     suspend fun createAccount(
