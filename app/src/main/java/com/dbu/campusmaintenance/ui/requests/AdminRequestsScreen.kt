@@ -26,7 +26,8 @@ fun AdminRequestsScreen(
     onCategoryFilter: (RequestCategory?) -> Unit,
     onClearFilters: () -> Unit,
     onReviewRequest: (String, RequestStatus, String) -> Unit,
-    onUpdatePriority: (MaintenanceRequest, RequestPriority) -> Unit
+    onUpdatePriority: (MaintenanceRequest, RequestPriority) -> Unit,
+    onVerifyWork: (String, Boolean, String) -> Unit
 ) {
     var selectedRequest by remember {
         mutableStateOf<MaintenanceRequest?>(null)
@@ -38,6 +39,9 @@ fun AdminRequestsScreen(
 
     var reviewReason by remember {
         mutableStateOf("")
+    }
+    var verificationDecision by remember {
+        mutableStateOf<Boolean?>(null)
     }
 
     var showStatusMenu by remember {
@@ -225,6 +229,32 @@ fun AdminRequestsScreen(
                                             "Current status: ${request.status.name}"
                                         )
                                     }
+                                    // Verify completed maintenance work
+                                    if (request.status == RequestStatus.PENDING_VERIFICATION) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            TextButton(
+                                                onClick = {
+                                                    selectedRequest = request
+                                                    verificationDecision = true
+                                                    reviewReason = ""
+                                                }
+                                            ) {
+                                                Text("Approve Work")
+                                            }
+
+                                            TextButton(
+                                                onClick = {
+                                                    selectedRequest = request
+                                                    verificationDecision = false
+                                                    reviewReason = ""
+                                                }
+                                            ) {
+                                                Text("Reject Work")
+                                            }
+                                        }
+                                    }
 
                                     // Priority selection
                                     Box {
@@ -268,7 +298,11 @@ fun AdminRequestsScreen(
     }
 
     // Request details dialog with uploaded photos
-    if (selectedRequest != null && reviewStatus == null) {
+    if (
+        selectedRequest != null &&
+        reviewStatus == null &&
+        verificationDecision == null
+    ) {
         val request = selectedRequest!!
 
         AlertDialog(
@@ -292,6 +326,44 @@ fun AdminRequestsScreen(
                     Text("Location: ${request.location}")
                     Text("Status: ${request.status}")
                     Text("Priority: ${request.priority}")
+                    if (request.status == RequestStatus.PENDING_VERIFICATION ||
+                        request.status == RequestStatus.COMPLETED ||
+                        request.resolutionNotes != null ||
+                        request.completionPhotoUrls.isNotEmpty()
+                    ) {
+                        HorizontalDivider()
+
+                        Text(
+                            "Maintenance Completion Evidence",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+
+                        Text("Resolution Notes:")
+
+                        Text(
+                            request.resolutionNotes
+                                ?: "No resolution notes provided."
+                        )
+
+                        Text("Completion Photos:")
+
+                        if (request.completionPhotoUrls.isEmpty()) {
+                            Text("No completion photos uploaded.")
+                        } else {
+                            request.completionPhotoUrls.forEachIndexed { index, imageUrl ->
+                                Text("Completion Photo ${index + 1}")
+
+                                AsyncImage(
+                                    model = imageUrl,
+                                    contentDescription = "Completion photo ${index + 1}",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(180.dp),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                        }
+                    }
 
                     HorizontalDivider()
 
@@ -383,6 +455,66 @@ fun AdminRequestsScreen(
                     onClick = {
                         selectedRequest = null
                         reviewStatus = null
+                        reviewReason = ""
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+    // Completed work verification dialog
+    if (selectedRequest != null && verificationDecision != null) {
+        AlertDialog(
+            onDismissRequest = {
+                selectedRequest = null
+                verificationDecision = null
+                reviewReason = ""
+            },
+            title = {
+                Text(
+                    if (verificationDecision == true) {
+                        "Approve completed work"
+                    } else {
+                        "Reject completed work"
+                    }
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = reviewReason,
+                    onValueChange = {
+                        reviewReason = it
+                    },
+                    label = {
+                        Text("Verification reason (required)")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = reviewReason.isNotBlank(),
+                    onClick = {
+                        onVerifyWork(
+                            selectedRequest!!.id,
+                            verificationDecision!!,
+                            reviewReason.trim()
+                        )
+
+                        selectedRequest = null
+                        verificationDecision = null
+                        reviewReason = ""
+                    }
+                ) {
+                    Text("Confirm")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        selectedRequest = null
+                        verificationDecision = null
                         reviewReason = ""
                     }
                 ) {

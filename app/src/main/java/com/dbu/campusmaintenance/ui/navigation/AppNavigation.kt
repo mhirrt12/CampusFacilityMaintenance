@@ -149,7 +149,8 @@ fun AppNavigation() {
                     onCategoryFilter = requestViewModel::filterByCategory,
                     onClearFilters = requestViewModel::clearFilters,
                     onReviewRequest = requestViewModel::reviewRequest,
-                    onUpdatePriority = requestViewModel::updatePriority
+                    onUpdatePriority = requestViewModel::updatePriority,
+                    onVerifyWork = requestViewModel::verifyCompletedWork
                 )
             } else {
                 LaunchedEffect(Unit) {

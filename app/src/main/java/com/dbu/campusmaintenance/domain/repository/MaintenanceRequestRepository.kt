@@ -26,6 +26,11 @@ interface MaintenanceRequestRepository {
         status: RequestStatus,
         reason: String
     )
+    suspend fun verifyCompletedWork(
+        requestId: String,
+        approved: Boolean,
+        reason: String
+    )
     fun observeAssignedRequests(
         staffUid: String
     ): Flow<List<MaintenanceRequest>>

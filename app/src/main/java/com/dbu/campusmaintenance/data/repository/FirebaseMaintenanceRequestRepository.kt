@@ -20,6 +20,7 @@ import com.dbu.campusmaintenance.data.model.AccountStatus
 import com.dbu.campusmaintenance.data.model.UserRole
 
 
+
 class FirebaseMaintenanceRequestRepository(
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) : MaintenanceRequestRepository {
@@ -334,6 +335,77 @@ class FirebaseMaintenanceRequestRepository(
                 )
             )
         ).await()
+    }
+
+    override suspend fun verifyCompletedWork(
+        requestId: String,
+        approved: Boolean,
+        reason: String
+    ) {
+        require(requestId.isNotBlank()) {
+            "Request ID cannot be empty."
+        }
+
+        require(reason.isNotBlank()) {
+            "Verification reason is required."
+        }
+        val adminUid = FirebaseAuth.getInstance().currentUser?.uid
+            ?: throw IllegalStateException("Admin must be logged in.")
+
+        val requestRef = requestsCollection.document(requestId)
+        val adminRef = firestore.collection("users").document(adminUid)
+
+        firestore.runTransaction { transaction ->
+            val requestSnapshot = transaction.get(requestRef)
+            val adminSnapshot = transaction.get(adminRef)
+
+            check(adminSnapshot.exists()) {
+                "Admin account not found."
+            }
+
+            check(adminSnapshot.getString("role") == "ADMIN") {
+                "Only admins can verify completed work."
+            }
+
+            check(adminSnapshot.getString("accountStatus") == "ACTIVE") {
+                "Admin account is not active."
+            }
+
+            check(requestSnapshot.exists()) {
+                "Maintenance request not found."
+            }
+
+            check(
+                requestSnapshot.getString("status") ==
+                        RequestStatus.PENDING_VERIFICATION.name
+            ) {
+                "This request is not awaiting verification."
+            }
+
+            val newStatus = if (approved) {
+                RequestStatus.COMPLETED
+            } else {
+                RequestStatus.IN_PROGRESS
+            }
+
+            val currentTime = System.currentTimeMillis()
+
+            val historyEntry = mapOf(
+                "status" to newStatus.name,
+                "changedAt" to currentTime,
+                "changedByUid" to adminUid,
+                "note" to reason.trim()
+            )
+
+            transaction.update(
+                requestRef,
+                mapOf(
+                    "status" to newStatus.name,
+                    "updatedAt" to currentTime,
+                    "statusHistory" to FieldValue.arrayUnion(historyEntry)
+                )
+            )
+        }.await()
     }
     // UPDATE REQUEST STATUS AND RECORD HISTORY
     override suspend fun updateRequestStatus(
