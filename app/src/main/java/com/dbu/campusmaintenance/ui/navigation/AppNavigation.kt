@@ -66,8 +66,14 @@ import com.dbu.campusmaintenance.domain.model.StaffPerformanceReport
 import com.dbu.campusmaintenance.ui.admin.reports.StaffPerformanceReportScreen
 import com.dbu.campusmaintenance.ui.admin.reports.StaffFeedbackDetailsScreen
 import com.dbu.campusmaintenance.viewmodel.AdminFeedbackReportViewModel
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 private fun isAuthorized(
     profile: UserProfile?,
+
     requiredRole: UserRole
 ): Boolean {
     return profile != null &&
@@ -150,9 +156,43 @@ fun AppNavigation() {
 
     NavHost(
         navController = navController,
-        startDestination = "login"
+        startDestination = "splash"
     ) {
+        // SESSION RESTORATION
+        composable("splash") {
 
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+
+            LaunchedEffect(authState.isLoading, profile) {
+
+                if (!authState.isLoading) {
+
+                    val destination = when {
+                        profile == null -> "login"
+
+                        profile.mustChangePassword ||
+                                profile.accountStatus == AccountStatus.PENDING_ACTIVATION ->
+                            "change-password"
+
+                        else -> getDashboardDestination(profile) ?: "login"
+                    }
+
+                    navController.navigate(destination) {
+
+                        popUpTo("splash") {
+                            inclusive = true
+                        }
+
+                        launchSingleTop = true
+                    }
+                }
+            }
+        }
 
         // LOGIN
         composable("login") {
