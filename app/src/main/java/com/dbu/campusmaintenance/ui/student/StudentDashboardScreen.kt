@@ -35,6 +35,7 @@ fun StudentDashboardScreen(
     error: String?,
     onSubmitRequest: () -> Unit,
     onViewRequests: () -> Unit,
+    onCompletedRequests: () -> Unit,
     onProfileClick: () -> Unit,
     onLogout: () -> Unit
 ) {
@@ -290,12 +291,11 @@ fun StudentDashboardScreen(
                     "View the status of your submitted requests",
                     onViewRequests
                 )
-
                 ActionCard(
-                    "👤",
-                    "My Profile",
-                    "View your account information",
-                    onProfileClick
+                    "✅",
+                    "Completed Requests",
+                    "View completed work and submit your feedback",
+                    onCompletedRequests
                 )
 
                 Spacer(Modifier.height(24.dp))

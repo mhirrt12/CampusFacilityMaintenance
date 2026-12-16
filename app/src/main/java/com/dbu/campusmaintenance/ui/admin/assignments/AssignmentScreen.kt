@@ -125,7 +125,7 @@ private fun AssignmentRequestCard(
             Text("Location: ${request.location}")
             Text("Priority: ${request.priority.name}")
 
-            HorizontalDivider()
+            Spacer(modifier = Modifier.height(1.dp))
 
             if (staff.isEmpty()) {
                 Text(

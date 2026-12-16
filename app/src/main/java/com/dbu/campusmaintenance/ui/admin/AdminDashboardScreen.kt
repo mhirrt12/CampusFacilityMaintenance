@@ -30,7 +30,8 @@ fun AdminDashboardScreen(
     onLogout: () -> Unit = {},
     onUserManagementClick: () -> Unit = {},
     onMaintenanceRequestsClick: () -> Unit = {},
-    onStaffAssignmentClick: () -> Unit = {}
+    onStaffAssignmentClick: () -> Unit = {} ,
+    onReportsClick: () -> Unit = {}
 ){
     Scaffold(containerColor = Background) { padding ->
 
@@ -291,15 +292,9 @@ fun AdminDashboardScreen(
                 ManagementCard(
                     icon = "📊",
                     title = "Reports & Analytics",
-                    description = "Monitor maintenance activity and performance",
-                    tag = "ANALYTICS"
-                )
-
-                ManagementCard(
-                    icon = "⚙",
-                    title = "System Settings",
-                    description = "Manage system configuration and preferences",
-                    tag = "SYSTEM"
+                    description = "Monitor maintenance activity and staff performance",
+                    tag = "ANALYTICS",
+                    onClick = onReportsClick
                 )
 
                 Spacer(Modifier.height(20.dp))
