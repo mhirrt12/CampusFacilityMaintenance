@@ -19,11 +19,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import coil.compose.AsyncImage
 import com.dbu.campusmaintenance.domain.model.MaintenanceRequest
 import com.dbu.campusmaintenance.domain.model.RequestStatus
+import com.dbu.campusmaintenance.domain.model.MaintenanceFeedback
 import com.dbu.campusmaintenance.viewmodel.StaffTaskViewModel
 
 private val Navy = Color(0xFF14243A)
@@ -42,12 +42,19 @@ fun StaffTaskScreen(
     val workStarted by viewModel.workStarted.collectAsState()
     val isSubmitting by viewModel.isSubmitting.collectAsState()
     val submissionSuccess by viewModel.submissionSuccess.collectAsState()
+    val feedback by viewModel.feedback.collectAsState()
+    val isLoadingFeedback by viewModel.isLoadingFeedback.collectAsState()
+    val feedbackError by viewModel.feedbackError.collectAsState()
+
+    LaunchedEffect(request.id, request.status) {
+        if (request.status == RequestStatus.COMPLETED) {
+            viewModel.loadFeedbackForRequest(request.id)
+        }
+    }
 
     var notes by remember { mutableStateOf("") }
     var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var photoError by remember { mutableStateOf<String?>(null) }
-
-    val context = LocalContext.current
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -132,10 +139,12 @@ fun StaffTaskScreen(
                 StatusBadge(displayedStatus)
             }
 
-            // PROBLEM DETAILS
+            // PROBLEM DESCRIPTION
             DetailCard(title = "Problem Description") {
                 Text(
-                    request.description.ifBlank { "No description provided." },
+                    request.description.ifBlank {
+                        "No description provided."
+                    },
                     color = Muted,
                     fontSize = 14.sp,
                     lineHeight = 21.sp
@@ -145,15 +154,23 @@ fun StaffTaskScreen(
             // REQUEST INFORMATION
             DetailCard(title = "Request Information") {
                 DetailRow("Location", request.location)
-                DetailRow("Category", request.category.toString())
-                DetailRow("Priority", request.priority.toString())
-                DetailRow("Status", displayedStatus.toString().replace("_", " "))
+                DetailRow(
+                    "Category",
+                    request.category.toString().replace("_", " ")
+                )
+                DetailRow(
+                    "Priority",
+                    request.priority.toString().replace("_", " ")
+                )
             }
 
             // REQUEST PHOTOS
             DetailCard(title = "Request Photos") {
                 if (request.imageUrls.isEmpty()) {
-                    Text("No photos attached to this request.", color = Muted)
+                    Text(
+                        "No photos attached to this request.",
+                        color = Muted
+                    )
                 } else {
                     request.imageUrls.forEachIndexed { index, imageUrl ->
                         Text(
@@ -175,32 +192,10 @@ fun StaffTaskScreen(
                 }
             }
 
-            // STATUS HISTORY
-            DetailCard(title = "Status History") {
-                if (request.statusHistory.isEmpty()) {
-                    Text("No status history available.", color = Muted)
-                } else {
-                    request.statusHistory.forEach { history ->
-                        Column(modifier = Modifier.padding(bottom = 12.dp)) {
-                            Text(
-                                history.status.toString().replace("_", " "),
-                                color = Navy,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(history.note.ifBlank { "No note" }, color = Muted)
-                            Text(
-                                "Updated by: ${history.changedByUid}",
-                                color = Muted,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                }
-            }
-
             // WORK PROGRESS
             DetailCard(title = "Work Progress") {
                 when (displayedStatus) {
+
                     RequestStatus.ASSIGNED -> {
                         Text(
                             "This task is assigned to you and is ready to start.",
@@ -208,10 +203,14 @@ fun StaffTaskScreen(
                         )
 
                         Button(
-                            onClick = { viewModel.startWork(request.id) },
+                            onClick = {
+                                viewModel.startWork(request.id)
+                            },
                             enabled = !isStartingWork,
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Navy)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Navy
+                            )
                         ) {
                             if (isStartingWork) {
                                 CircularProgressIndicator(
@@ -269,7 +268,10 @@ fun StaffTaskScreen(
                         )
 
                         photoError?.let {
-                            Text(it, color = MaterialTheme.colorScheme.error)
+                            Text(
+                                it,
+                                color = MaterialTheme.colorScheme.error
+                            )
                         }
 
                         selectedPhotos.forEachIndexed { index, uri ->
@@ -279,9 +281,11 @@ fun StaffTaskScreen(
                                     color = Navy,
                                     fontSize = 12.sp
                                 )
+
                                 AsyncImage(
                                     model = uri,
-                                    contentDescription = "Selected completion photo ${index + 1}",
+                                    contentDescription =
+                                        "Selected completion photo ${index + 1}",
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(180.dp)
@@ -335,10 +339,65 @@ fun StaffTaskScreen(
                             color = Color(0xFF21865B),
                             fontWeight = FontWeight.SemiBold
                         )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        Text(
+                            "Student Feedback",
+                            color = Navy,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        when {
+                            isLoadingFeedback -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .align(Alignment.CenterHorizontally),
+                                    color = Navy
+                                )
+
+                                Text(
+                                    "Loading student feedback...",
+                                    color = Muted
+                                )
+                            }
+
+                            feedbackError != null -> {
+                                Text(
+                                    feedbackError ?: "Unable to load feedback.",
+                                    color = MaterialTheme.colorScheme.error
+                                )
+
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.loadFeedbackForRequest(request.id)
+                                    }
+                                ) {
+                                    Text("Retry")
+                                }
+                            }
+
+                            feedback != null -> {
+                                StaffFeedbackCard(feedback = feedback!!)
+                            }
+
+                            else -> {
+                                Text(
+                                    "The student hasn't submitted feedback yet.",
+                                    color = Muted,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
                     }
 
                     else -> {
-                        Text("Current task status: $displayedStatus", color = Muted)
+                        Text(
+                            "Current task status: $displayedStatus",
+                            color = Muted
+                        )
                     }
                 }
 
@@ -407,6 +466,7 @@ private fun DetailRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(label, color = Muted, fontSize = 13.sp)
+
         Text(
             value,
             color = Navy,
@@ -429,5 +489,70 @@ private fun StatusBadge(status: RequestStatus) {
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
         )
+    }
+}
+
+@Composable
+private fun StaffFeedbackCard(
+    feedback: MaintenanceFeedback
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = Color(0xFFFFF9ED)
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "Student Rating",
+                color = Navy,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                text = "★".repeat(feedback.rating.coerceIn(0, 5)) +
+                        "☆".repeat(5 - feedback.rating.coerceIn(0, 5)),
+                color = Gold,
+                fontSize = 25.sp
+            )
+
+            Text(
+                "${feedback.rating}/5 stars",
+                color = Navy,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            HorizontalDivider(color = Color(0xFFE8EBF0))
+
+            Text(
+                "Student Comment",
+                color = Navy,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                feedback.comment.ifBlank {
+                    "The student didn't leave a comment."
+                },
+                color = Muted,
+                fontSize = 14.sp,
+                lineHeight = 21.sp
+            )
+
+            Text(
+                "Feedback date: ${
+                    java.text.SimpleDateFormat(
+                        "dd MMM yyyy",
+                        java.util.Locale.getDefault()
+                    ).format(java.util.Date(feedback.createdAt))
+                }",
+                color = Muted,
+                fontSize = 12.sp
+            )
+        }
     }
 }
