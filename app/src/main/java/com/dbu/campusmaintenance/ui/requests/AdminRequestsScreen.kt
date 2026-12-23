@@ -331,7 +331,7 @@ fun AdminRequestsScreen(
                         request.resolutionNotes != null ||
                         request.completionPhotoUrls.isNotEmpty()
                     ) {
-                        HorizontalDivider()
+                        Spacer(modifier = Modifier.height(1.dp))
 
                         Text(
                             "Maintenance Completion Evidence",
@@ -365,7 +365,7 @@ fun AdminRequestsScreen(
                         }
                     }
 
-                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(1.dp))
 
                     Text(
                         "Uploaded Photos",

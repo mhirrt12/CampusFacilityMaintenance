@@ -4,6 +4,8 @@ package com.dbu.campusmaintenance.viewmodel
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dbu.campusmaintenance.data.repository.FirebaseMaintenanceFeedbackRepository
+import com.dbu.campusmaintenance.domain.model.MaintenanceFeedback
 import com.dbu.campusmaintenance.domain.repository.ImageUploadRepository
 import com.dbu.campusmaintenance.domain.repository.MaintenanceRequestRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,7 +14,9 @@ import kotlinx.coroutines.launch
 
 class StaffTaskViewModel(
     private val repository: MaintenanceRequestRepository,
-    private val imageUploadRepository: ImageUploadRepository
+    private val imageUploadRepository: ImageUploadRepository,
+    private val feedbackRepository: FirebaseMaintenanceFeedbackRepository =
+        FirebaseMaintenanceFeedbackRepository()
 ) : ViewModel() {
 
     private val _isStartingWork = MutableStateFlow(false)
@@ -29,6 +33,39 @@ class StaffTaskViewModel(
 
     private val _submissionSuccess = MutableStateFlow(false)
     val submissionSuccess = _submissionSuccess.asStateFlow()
+
+    // Feedback state
+    private val _feedback = MutableStateFlow<MaintenanceFeedback?>(null)
+    val feedback = _feedback.asStateFlow()
+
+    private val _isLoadingFeedback = MutableStateFlow(false)
+    val isLoadingFeedback = _isLoadingFeedback.asStateFlow()
+
+    private val _feedbackError = MutableStateFlow<String?>(null)
+    val feedbackError = _feedbackError.asStateFlow()
+
+    fun loadFeedbackForRequest(requestId: String) {
+        if (_isLoadingFeedback.value) return
+
+        viewModelScope.launch {
+            _isLoadingFeedback.value = true
+            _feedbackError.value = null
+            _feedback.value = null
+
+            try {
+                val staffFeedback = feedbackRepository.getFeedbackForStaff()
+
+                _feedback.value = staffFeedback.firstOrNull {
+                    it.requestId == requestId
+                }
+            } catch (exception: Exception) {
+                _feedbackError.value = exception.message
+                    ?: "Unable to load student feedback."
+            } finally {
+                _isLoadingFeedback.value = false
+            }
+        }
+    }
 
     fun startWork(requestId: String) {
         if (_isStartingWork.value) return

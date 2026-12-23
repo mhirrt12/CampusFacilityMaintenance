@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import com.dbu.campusmaintenance.data.model.AccountStatus
 import com.dbu.campusmaintenance.data.model.UserRole
+import com.dbu.campusmaintenance.data.remote.BackendNotificationService
 
 
 
@@ -144,8 +145,6 @@ class FirebaseMaintenanceRequestRepository(
     }
 
     // ASSIGN REQUEST TO MAINTENANCE STAFF
-
-    // ASSIGN REQUEST TO MAINTENANCE STAFF
     override suspend fun assignRequest(
         requestId: String,
         staffUid: String
@@ -225,6 +224,10 @@ class FirebaseMaintenanceRequestRepository(
                 )
             )
         }.await()
+        BackendNotificationService().sendMaintenanceEvent(
+            requestId,
+            "ASSIGNED"
+        )
     }
     override fun observeAssignedRequests(
         staffUid: String
@@ -335,6 +338,10 @@ class FirebaseMaintenanceRequestRepository(
                 )
             )
         ).await()
+        BackendNotificationService().sendMaintenanceEvent(
+            requestId,
+            status.name
+        )
     }
 
     override suspend fun verifyCompletedWork(
@@ -406,6 +413,12 @@ class FirebaseMaintenanceRequestRepository(
                 )
             )
         }.await()
+        if (approved) {
+            BackendNotificationService().sendMaintenanceEvent(
+                requestId,
+                "COMPLETED"
+            )
+        }
     }
     // UPDATE REQUEST STATUS AND RECORD HISTORY
     override suspend fun updateRequestStatus(
