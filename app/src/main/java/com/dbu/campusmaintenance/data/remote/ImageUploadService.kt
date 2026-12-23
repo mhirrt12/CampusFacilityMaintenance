@@ -24,7 +24,7 @@ class ImageUploadService(
         .build()
 ) {
     companion object {
-        private const val BASE_URL = "http://10.224.30.14:3000"
+        private const val BASE_URL = "http://192.168.137.41:3000"
     }
 
     suspend fun uploadImages(uris: List<Uri>): List<String> =
